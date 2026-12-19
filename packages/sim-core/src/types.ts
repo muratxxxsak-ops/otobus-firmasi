@@ -2,7 +2,8 @@ import type { BusTypeId, City, EklentiId, FuelType, IkramId, PersonelRol, TripKi
 import type { RngState } from "./rng.js";
 
 export type LedgerCategory =
-  | "bilet" | "iade" | "otobus-alim" | "sube-acilis" | "yakit" | "personel" | "bakim" | "yol-ucreti" | "ikram" | "eklenti" | "acente" | "ceza" | "sigorta" | "tamir" | "odul" | "diger";
+  | "bilet" | "iade" | "otobus-alim" | "sube-acilis" | "yakit" | "personel" | "bakim" | "yol-ucreti" | "ikram" | "eklenti" | "acente" | "ceza" | "sigorta" | "tamir" | "odul" | "diger"
+  | "hisse" | "temettu" | "kredi" | "faiz" | "sube-satis" | "satin-alma" | "iflas";
 
 export interface Ledger {
   acilis: number;
@@ -44,6 +45,28 @@ export interface Company {
   gorevDegisti: boolean;
   /** Bot firmaysa davranış ayarı. */
   bot?: { zorluk: "kolay" | "orta" | "zor"; sonKarar: number };
+  /** Borsa: bu firmanın hisse defteri (firma kimliği ya da "piyasa" -> adet), fiyat ve saatlik geçmiş. */
+  hisse: { fiyat: number; gecmis: number[]; sahipler: Record<string, number> };
+  /** Başka firmaların hissesini en son ne zaman aldı (1 saat dolmadan satamaz). */
+  alislar: Record<string, number>;
+  /** Son 3 günün net kârı (yeni başta). */
+  netGecmis: number[];
+  /** Banka kredisi borcu. */
+  borc: number;
+  /** Kasa eksiye düştüğü dakika (1 gün süre tanınır). */
+  eksiDk?: number;
+}
+
+/** Kardeşler arası teklif (şube ya da kurucu hissesi satışı). */
+export interface Teklif {
+  id: string;
+  tur: "sube" | "hisse";
+  gonderen: string;
+  alici: string;
+  sehirId?: string;
+  adet?: number;
+  fiyat: number;
+  sonDk: number;
 }
 
 /** Oyuncu kapatana kadar aynı otobüsle sürekli gidip gelen hat. */
@@ -251,7 +274,7 @@ export interface CityEvent {
 }
 
 export interface World {
-  surum: 5;
+  surum: 6;
   tohum: number;
   rng: RngState;
   dakika: number;
@@ -271,4 +294,5 @@ export interface World {
   /** Haber bandının yakıt fiyatlarına etkisi (1 = başlangıç fiyatı). */
   yakitCarpani: Record<FuelType, number>;
   sonrakiId: number;
+  teklifler: Teklif[];
 }

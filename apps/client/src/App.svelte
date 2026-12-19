@@ -2,7 +2,7 @@
   import { balance, busType, type BusTypeId, type FuelType, type IkramId } from "@otobus/data";
   import {
     adaylar, applyCommand, seferOzeti, otobusDurumu, bakimBilgisi, botlariKur, calisanlar, firmaDegeri, createWorld, durakSaatleri, formatZaman, segmentler, giseTahmini, otobusFiyati, otobusMusaitlik,
-    step, subeFiyati, Oda, type Command, type SpeedRule, type World,
+    step, subeFiyati, Oda, krediLimiti, kontrolAdedi, hisseDegeri, type Command, type SpeedRule, type World,
   } from "@otobus/sim-core";
   import { baglan, baglantiHatasi, kodDuzelt, odaBilgisi, odaBilgisiYaz, yeniKod, yerelMod } from "./cok/baglanti";
   import MapView from "./MapView.svelte";
@@ -15,7 +15,7 @@
   let world: World | null = $state.raw(yukle());
   let surum = $state(0); // her adımda artar; arayüz bu sayede yenilenir
   let hiz = $state(1);
-  let sekme: "sefer" | "filo" | "personel" | "sube" | "seferler" | "kasa" | "gorev" | "menu" = $state("sefer");
+  let sekme: "sefer" | "filo" | "personel" | "sube" | "seferler" | "kasa" | "borsa" | "gorev" | "menu" = $state("sefer");
   let acikOtobus = $state("");
   let altFilo: "liste" | "al" = $state("liste");
   let filoFiltre: "hepsi" | "bosta" | "calisiyor" | "bakimda" | "ekipsiz" = $state("hepsi");
@@ -40,10 +40,42 @@
   let donusBekleme = $state(30);
   let tekrarBekleme = $state(60);
   let acenteSehir = $state("");
+  let acikHisse = $state("");
+  let hisseAdet = $state(10_000);
+  let satisSehir = $state("");
+  let satisAlici = $state("");
+  let satisFiyat = $state(80_000);
+  let teklifAdet = $state(50_000);
+  let teklifFiyat = $state(100_000);
+  const tekliflerim = $derived.by(() => { surum; return (world?.teklifler ?? []).filter((t) => t.alici === benimId).map((t) => ({ ...t })); });
+  const gonderdigim = $derived.by(() => { surum; return (world?.teklifler ?? []).filter((t) => t.gonderen === benimId).map((t) => ({ ...t })); });
+  const borsaListesi = $derived.by(() => {
+    surum;
+    const w = world;
+    if (!w) return [];
+    return w.firmalar.map((f) => {
+      const g = f.hisse.gecmis;
+      const once = g.length > 24 ? g[g.length - 25]! : g[0] ?? f.hisse.fiyat;
+      return {
+        id: f.id, ad: f.ad, insan: f.insan, ben: f.id === benimId, fiyat: f.hisse.fiyat, degisim: once ? (f.hisse.fiyat / once - 1) * 100 : 0,
+        gecmis: [...g], benimki: f.hisse.sahipler[benimId] ?? 0, kurucu: f.hisse.sahipler[f.id] ?? 0, piyasa: f.hisse.sahipler.piyasa ?? 0,
+        zarar: (f.netGecmis[0] ?? 0) < 0, deger: hisseDegeri(w, f),
+      };
+    }).sort((a, b) => (b.ben ? 1 : 0) - (a.ben ? 1 : 0) || b.deger - a.deger);
+  });
+  const adet = (n: number) => n.toLocaleString("tr-TR");
+  const yuzde = (n: number) => `%${(n / balance.borsa.hisseSayisi * 100).toLocaleString("tr-TR", { maximumFractionDigits: 1 })}`;
+  function cizgi(g: number[]): string {
+    if (g.length < 2) return "";
+    const min = Math.min(...g), max = Math.max(...g), r = max - min || 1;
+    return g.map((v, i) => `${(i / (g.length - 1)) * 100},${28 - ((v - min) / r) * 26}`).join(" ");
+  }
   const BEKLEMELER = [[30, "30 dk"], [60, "1 saat"], [90, "1,5 saat"], [120, "2 saat"], [180, "3 saat"], [240, "4 saat"], [360, "6 saat"], [480, "8 saat"], [720, "12 saat"]] as const;
   const KATEGORI: Record<string, string> = {
     bilet: "Bilet satışı", iade: "İadeler", "otobus-alim": "Otobüs alımı", "sube-acilis": "Şube açılışı", yakit: "Yakıt, aşınma, yol",
     personel: "Maaşlar", bakim: "Bakım", "yol-ucreti": "Yol ücreti", ikram: "İkram", eklenti: "Eklentiler", odul: "Ödüller", diger: "Diğer",
+    acente: "Acente komisyonu", ceza: "Cezalar", sigorta: "Sigorta", tamir: "Tamir", hisse: "Hisse alım-satım", temettu: "Temettü", kredi: "Kredi",
+    faiz: "Kredi faizi", "sube-satis": "Şube satışı", "satin-alma": "Firma satın alma", iflas: "Banka satışı / iflas",
   };
   const yildiz = (n: number) => "★".repeat(Math.round(n)) + "☆".repeat(5 - Math.round(n));
   let mesaj = $state("");
@@ -376,8 +408,8 @@
   </section>
 
   <nav>
-    {#each [["sefer", "🗺️", "Sefer aç"], ["seferler", "🎫", "Seferler"], ["filo", "🚌", "Filo"], ["personel", "👥", "Personel"], ["sube", "🏢", "Şubeler"], ["kasa", "💰", "Kasa"]] as [k, ikon, ad]}
-      <button class:aktif={sekme === k} aria-label={ad} onclick={() => { sekme = k as typeof sekme; mesaj = ""; if (k === "filo" && otobuslerim.length === 0) altFilo = "al"; }}><span aria-hidden="true">{ikon}</span> {ad}</button>
+    {#each [["sefer", "🗺️", "Sefer aç"], ["seferler", "🎫", "Seferler"], ["filo", "🚌", "Filo"], ["personel", "👥", "Personel"], ["sube", "🏢", "Şubeler"], ["kasa", "💰", "Kasa"], ["borsa", "📈", "Borsa"]] as [k, ikon, ad]}
+      <button class:aktif={sekme === k} aria-label={ad} onclick={() => { sekme = k as typeof sekme; mesaj = ""; if (k === "filo" && otobuslerim.length === 0) altFilo = "al"; }}><span aria-hidden="true">{ikon}</span> {ad}{k === "sube" && tekliflerim.length ? ` (${tekliflerim.length})` : ""}</button>
     {/each}
   </nav>
 
@@ -603,6 +635,16 @@
       {/if}
 
     {:else if sekme === "sube"}
+      {#each tekliflerim as t (t.id)}
+        <div class="kart teklif" aria-label="Gelen teklif">
+          <strong>📩 {world.firmalar.find((f) => f.id === t.gonderen)?.ad} teklif ediyor</strong>
+          <span>{t.tur === "sube" ? `${world.sehirler[t.sehirId!]?.ad} şubesi` : `kendi firmasından ${adet(t.adet!)} hisse (${yuzde(t.adet!)})`} · {tl(t.fiyat)}</span>
+          <div class="satir">
+            <button class="primary" onclick={() => komut({ tip: "teklifCevap", firmaId: benimId, teklifId: t.id, kabul: true })}>Kabul et</button>
+            <button onclick={() => komut({ tip: "teklifCevap", firmaId: benimId, teklifId: t.id, kabul: false })}>Reddet</button>
+          </div>
+        </div>
+      {/each}
       <p>Şubeler: {(ben?.subeler ?? []).map((id) => world!.sehirler[id]?.ad).join(", ")}</p>
       <label>Yeni şube
         <select bind:value={teslimSehir}>
@@ -620,8 +662,49 @@
         </select>
       </label>
       <button disabled={!acenteSehir} onclick={() => { if (komut({ tip: "acenteAc", firmaId: benimId, sehirId: acenteSehir })) acenteSehir = ""; }}>Acenteyle anlaş</button>
+      {#if (ben?.subeler.length ?? 0) > 1}
+        <h3>Şube sat ya da kapat</h3>
+        <p class="ipucu">Kapatırsan açılış bedelinin %{Math.round(balance.sube.kapatmaIade * 100)}'ı geri döner. Satarsan fiyatı sen koyarsın: bot firma açılış bedelinden en fazla %20 pahalıysa alır, kardeşine teklif gider. Otobüslerin sende kalır.</p>
+        <label>Şube
+          <select bind:value={satisSehir}>
+            <option value="">Seç</option>
+            {#each ben?.subeler ?? [] as id}<option value={id}>{world.sehirler[id]?.ad}</option>{/each}
+          </select>
+        </label>
+        {#if satisSehir}
+          <div class="satir">
+            <label>Alıcı
+              <select bind:value={satisAlici}>
+                <option value="">Seç</option>
+                {#each world.firmalar.filter((f) => f.id !== benimId && !f.subeler.includes(satisSehir)) as f}<option value={f.id}>{f.ad}{f.insan ? " (kardeşin)" : ""}</option>{/each}
+              </select>
+            </label>
+            <label>Fiyat (₺) <input type="number" inputmode="numeric" min="1" step="5000" bind:value={satisFiyat} /></label>
+          </div>
+          <div class="satir">
+            <button class="primary" disabled={!satisAlici} onclick={() => { if (komut({ tip: "subeSat", firmaId: benimId, sehirId: satisSehir, aliciId: satisAlici, fiyat: satisFiyat })) satisSehir = ""; }}>Satışa çıkar</button>
+            <button onclick={() => { if (komut({ tip: "subeKapat", firmaId: benimId, sehirId: satisSehir })) satisSehir = ""; }}>Kapat</button>
+          </div>
+        {/if}
+      {/if}
+      {#each gonderdigim as t (t.id)}<p class="ipucu">⏳ {world.firmalar.find((f) => f.id === t.alici)?.ad} teklifini bekliyor: {t.tur === "sube" ? `${world.sehirler[t.sehirId!]?.ad} şubesi` : `${adet(t.adet!)} hisse`} · {tl(t.fiyat)}</p>{/each}
 
     {:else if sekme === "kasa"}
+      {#if ben && ben.kasa < 0}<p class="hata">⚠️ Kasa eksiye düştü! {ben.eksiDk !== undefined ? `${sureYaz(Math.max(0, balance.iflas.sureDk - (world.dakika - ben.eksiDk)))} içinde düzelmezse banka otobüslerini satar.` : ""} Kredi çekebilir ya da otobüs/şube satabilirsin.</p>{/if}
+      <div class="kart" aria-label="Banka">
+        <strong>🏦 Banka</strong>
+        <span>Borç: {tl(ben?.borc ?? 0)} · günlük faiz %{balance.kredi.gunlukFaiz * 100} ({tl((ben?.borc ?? 0) * balance.kredi.gunlukFaiz)}/gün)</span>
+        <span>Kredi limiti: {(surum, tl(ben ? krediLimiti(world, world.firmalar.find((f) => f.id === benimId)!) : 0))} (firma değerinin yarısı)</span>
+        <div class="satir">
+          {#each [50_000, 100_000, 250_000] as t}<button onclick={() => komut({ tip: "krediCek", firmaId: benimId, tutar: t })}>+{tl(t)}</button>{/each}
+        </div>
+        {#if (ben?.borc ?? 0) > 0}
+          <div class="satir">
+            <button onclick={() => komut({ tip: "krediOde", firmaId: benimId, tutar: Math.min(ben!.borc, 100_000) })}>{tl(Math.min(ben!.borc, 100_000))} öde</button>
+            <button onclick={() => komut({ tip: "krediOde", firmaId: benimId, tutar: ben!.borc })}>Hepsini öde</button>
+          </div>
+        {/if}
+      </div>
       {#each Object.entries(ben?.ledger.toplam ?? {}) as [k, v]}<div class="satir"><span>{KATEGORI[k] ?? k}</span><span>{tl(v ?? 0)}</span></div>{/each}
       <p>Taşınan yolcu: {ben?.tasinanYolcu}</p>
       <label>Sigorta
@@ -633,12 +716,53 @@
       {#each (surum, [...world.firmalar].map((f) => ({ ad: f.ad, ben: f.id === benimId, deger: firmaDegeri(world!, f), puan: f.puan, otobus: world!.otobusler.filter((b) => b.firmaId === f.id).length })).sort((a, b) => b.deger - a.deger)) as r, i}
         <div class="satir" class:benim={r.ben}><span>{i + 1}. {r.ad}</span><span>{tl(r.deger)} · {r.otobus} otobüs · ★{r.puan.toFixed(1)}</span></div>
       {/each}
-      <p class="ipucu">Firma değeri: kasa + otobüslerin bugünkü değeri + şubeler.</p>
+      <p class="ipucu">Firma değeri: kasa + otobüslerin bugünkü değeri + şubeler - borç.</p>
       <h3>Firma puanı <span class="puan">{yildiz(ben?.puan ?? 3)}</span> {(ben?.puan ?? 3).toFixed(2)}</h3>
       <p class="ipucu">Puan yolcunun seni seçmesini etkiler. Konforlu otobüs, ikram, iyi personel ve makul fiyat puanı yükseltir.</p>
       {#each (ben?.yorumlar ?? []).slice(0, 10) as y}
         <div class="kart"><span class="puan">{yildiz(y.yildiz)}</span><span>“{y.metin}”</span></div>
       {:else}<p>Henüz yorum yok. İlk seferin varınca yolcular yorum bırakır.</p>{/each}
+
+    {:else if sekme === "borsa"}
+      <p class="ipucu">Hisse fiyatı firma değeri ve gidişatıyla her oyun saatinde değişir. Her işlemde %1 komisyon var, aldığın hisseyi 1 saat dolmadan satamazsın. Bir firmanın %51'ini toplayan onu satın alır. Kârlı firmalar her gün kârlarının %10'unu hissedarlara dağıtır.</p>
+      {#each borsaListesi as h (h.id)}
+        <div class="kart hisse" class:benim={h.ben} aria-label={`Hisse ${h.ad}`}>
+          <button class="kart-baslik" onclick={() => (acikHisse = acikHisse === h.id ? "" : h.id)}>
+            <span class="hisse-ust"><strong>{h.ad}{h.ben ? " (sen)" : h.insan ? " (kardeşin)" : ""}</strong><span>{h.fiyat.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} ₺ <b class:artı={h.degisim > 0} class:eksi={h.degisim < 0}>{h.degisim >= 0 ? "▲" : "▼"} %{Math.abs(h.degisim).toFixed(1)}</b></span></span>
+            {#if h.gecmis.length > 1}<svg viewBox="0 0 100 30" preserveAspectRatio="none" class="grafik" aria-hidden="true"><polyline points={cizgi(h.gecmis)} /></svg>{/if}
+            <span class="ipucu">{h.benimki ? `Sende ${adet(h.benimki)} (${yuzde(h.benimki)}) · ` : ""}kurucu {yuzde(h.kurucu)} · piyasada {yuzde(h.piyasa)}</span>
+          </button>
+          {#if acikHisse === h.id}
+            <div class="satir">
+              {#each [1_000, 10_000, 50_000, 100_000] as n}<button class:aktif={hisseAdet === n} onclick={() => (hisseAdet = n)}>{adet(n)}</button>{/each}
+            </div>
+            <span>{adet(hisseAdet)} hisse ≈ {tl(hisseAdet * h.fiyat)}</span>
+            <div class="satir">
+              <button class="primary" onclick={() => komut({ tip: "hisseAl", firmaId: benimId, hedefId: h.id, adet: hisseAdet })}>Al</button>
+              <button disabled={h.benimki === 0} onclick={() => komut({ tip: "hisseSat", firmaId: benimId, hedefId: h.id, adet: Math.min(hisseAdet, h.benimki) })}>Sat</button>
+            </div>
+            {#if !h.ben && !h.insan}
+              <button disabled={!h.zarar} onclick={() => komut({ tip: "kurucuPayiAl", firmaId: benimId, hedefId: h.id, adet: Math.min(hisseAdet, h.kurucu), fiyat: Math.ceil(h.fiyat * 1.2 * 100) / 100 })}>Kurucusundan al (piyasa +%20){h.zarar ? "" : " · şu an kârda, satmıyor"}</button>
+            {/if}
+            {#if h.ben}
+              <p class="ipucu">Kendi payını satarsan nakit bulursun ama %51'in altına inersen firman satın alınabilir.</p>
+              {#if world.firmalar.some((f) => f.insan && f.id !== benimId)}
+                {@const kardes = world.firmalar.find((f) => f.insan && f.id !== benimId)!}
+                <div class="satir">
+                  <label>Adet <input type="number" inputmode="numeric" min="1" step="1000" bind:value={teklifAdet} /></label>
+                  <label>Toplam fiyat (₺) <input type="number" inputmode="numeric" min="1" step="5000" bind:value={teklifFiyat} /></label>
+                </div>
+                <button onclick={() => komut({ tip: "hisseTeklif", firmaId: benimId, aliciId: kardes.id, adet: teklifAdet, fiyat: teklifFiyat })}>{kardes.ad}'a hisse teklif et</button>
+              {/if}
+            {/if}
+            {#if !h.ben && h.benimki >= kontrolAdedi()}
+              <button class="primary" onclick={() => komut({ tip: "firmaSatinAl", firmaId: benimId, hedefId: h.id })}>🏢 {h.ad} firmasını satın al (kalan hisseler {tl((balance.borsa.hisseSayisi - h.benimki) * h.fiyat)})</button>
+            {:else if !h.ben}
+              <span class="ipucu">Satın almak için %51 gerekir, sende {yuzde(h.benimki)}.</span>
+            {/if}
+          {/if}
+        </div>
+      {/each}
 
     {:else if sekme === "gorev"}
       {#if ben?.unvan}<p class="unvan">🏆 {ben.unvan}</p>{/if}
@@ -698,14 +822,20 @@
   .zaman { white-space: nowrap; }
   .aktif { background: #f59e0b !important; color: #111827 !important; }
   .harita { flex: 1 1 45%; min-height: 200px; }
-  nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 6px; background: #111827; }
-  nav button { min-height: 38px; padding: 4px 6px; font-size: 14px; white-space: nowrap; }
+  nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 6px; background: #111827; }
+  nav button { min-height: 36px; padding: 2px 2px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .plaka { display: inline-block; padding: 0 6px; border: 2px solid #1e3a8a; border-left-width: 8px; border-radius: 4px; background: #f8fafc; color: #0f172a; font-family: ui-monospace, monospace; font-weight: 700; font-size: 13px; letter-spacing: 0.5px; }
   .oda-serit { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; justify-content: flex-start; width: 100%; min-height: 0; padding: 3px 10px; border-radius: 0; border: none; background: #0b1220; font-size: 12px; color: #cbd5e1; text-align: left; }
   .oda-serit .cevrimdisi { color: #64748b; }
   .kod-kutusu { position: fixed; inset: auto 12px 30% 12px; z-index: 20; padding: 16px; border-radius: 14px; background: #1e293b; border: 2px solid #f59e0b; display: flex; flex-direction: column; gap: 8px; text-align: center; }
   .oda-kodu { font-size: 40px; letter-spacing: 6px; font-family: ui-monospace, monospace; color: #fbbf24; }
   .hizlar button.istek { outline: 2px dashed #f59e0b; }
+  .hisse-ust { display: flex; justify-content: space-between; gap: 8px; width: 100%; }
+  .grafik { width: 100%; height: 30px; }
+  .grafik polyline { fill: none; stroke: #f59e0b; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  b.artı { color: #86efac; }
+  b.eksi { color: #fca5a5; }
+  .kart.teklif { border: 2px solid #f59e0b; }
   .uyari { color: #fca5a5; font-weight: 600; }
   .filtre { display: flex; flex-wrap: wrap; gap: 4px; }
   .filtre button { flex: 1 0 auto; min-height: 32px; font-size: 13px; padding: 2px 8px; }

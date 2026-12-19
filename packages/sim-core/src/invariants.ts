@@ -11,6 +11,10 @@ export function checkInvariants(w: World): string[] {
     const n = w.otobusler.filter((b) => b.firmaId === f.id).length;
     if (n > balance.filo.maxOtobus) v.push(`${f.ad}: ${n} otobüs (sınır ${balance.filo.maxOtobus})`);
     if (f.subeler.length !== new Set(f.subeler).size) v.push(`${f.ad}: aynı şehirde iki şube`);
+    const hisse = Object.values(f.hisse.sahipler).reduce((s, x) => s + x, 0);
+    if (hisse !== balance.borsa.hisseSayisi) v.push(`${f.ad}: hisse toplamı ${hisse}`);
+    if (Object.values(f.hisse.sahipler).some((x) => x < 0 || !Number.isInteger(x))) v.push(`${f.ad}: geçersiz hisse adedi`);
+    if (f.borc < 0) v.push(`${f.ad}: eksi borç`);
   }
   // Ekip tutarlılığı: otobüsteki şoför/hostes o firmanın çalışanıdır ve aynı otobüse bağlıdır.
   for (const b of w.otobusler) {

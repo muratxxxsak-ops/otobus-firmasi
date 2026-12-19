@@ -226,6 +226,6 @@ export function personelTransferi(w: World): void {
 export function firmaDegeri(w: World, f: Company): number {
   const otobus = otobusleri(w, f).reduce((s, b) => s + busType(b.tip).fiyatYeni * 0.6 * (0.5 + b.durum / 200), 0);
   const sube = f.subeler.length * balance.sube.kucukIl * 0.4;
-  return Math.round(f.kasa + otobus + sube);
+  return Math.round(f.kasa + otobus + sube - (f.borc ?? 0));
 }
 

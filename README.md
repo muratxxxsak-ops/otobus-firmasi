@@ -30,3 +30,4 @@ npm run check   # tip denetimi + bütün testler
 - [x] Aşama 6: botlar ve rekabet (28 bota kadar, kolay/orta/zor, fiyat savaşı, personel transferi, sıralama)
 - [x] Aşama 7: görevler ve ödüller (günlük, hat, personel, başarım, bölge koleksiyonları ve unvanlar; ödül üst sınırı günlük biletin %15'i)
 - [x] Aşama 8: çok oyunculu (oda kodu, iki telefon, Firestore ile eşitleme, kurucu çıkınca devralma, ikisi de isterse duraklatma)
+- [x] Aşama 9: borsa (saatlik fiyat, %1 komisyon, temettü), banka kredisi ve faiz, firma satın alma (%51), iflas, şube satışı ve kapatma, kardeşler arası teklifler

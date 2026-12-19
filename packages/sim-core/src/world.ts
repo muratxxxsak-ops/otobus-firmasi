@@ -10,6 +10,7 @@ import {
   adaylariTamamla, ekonomiAdimi, haberEkle, ikramMaliyeti, konforPuani, personelBul, personeliBirak, puanIsle, yeniPersonel,
 } from "./ekonomi.js";
 import { botAdimi, personelTransferi } from "./bot.js";
+import { BORSA_KOMUTLARI, borsaGunBasi, borsaKomutu, borsaSaatlik, hisseFiyatiHesapla, iflasKontrol, yeniHisse, type BorsaKomutu } from "./borsa.js";
 import { bosGun, gorevDegistir, gorevGunBasi, gorevleriGuncelle, gorevTopla, ilkGorevler, kaliciGorevler, seferGorevleri } from "./gorev.js";
 import { dakikaOlayi, havaEtkisi, havaUret, kartUygula, kartZamanAsimi, molaKontrol, olayBaslat, sigortaPrimi, surusBaglami } from "./olaylar.js";
 
@@ -41,6 +42,7 @@ export function createWorld(tohum: number, sehirler: City[] = loadAllCities()): 
     etkinlikler: [],
     yakitCarpani: { dizel: 1, lpg: 1, benzin: 1 },
     sonrakiId: 1,
+    teklifler: [],
     personel: [],
     haberler: [],
     kartlar: [],
@@ -51,7 +53,7 @@ export function createWorld(tohum: number, sehirler: City[] = loadAllCities()): 
 }
 
 /** Eski sürüm kayıtlarını yeni sürüme taşır (eksik alanlar varsayılanla doldurulur). */
-export const KAYIT_SURUMU = 5;
+export const KAYIT_SURUMU = 6;
 
 export function kayitGoc(w: World): World {
   const v = w as unknown as { surum: number };
@@ -86,6 +88,16 @@ export function kayitGoc(w: World): World {
   }
   // v5: plakalar
   for (const b of w.otobusler) b.plaka ??= yeniPlaka(w, firma(w, b.firmaId)!, b.sehirId);
+  // v6: borsa ve kredi
+  w.teklifler ??= [];
+  for (const f of w.firmalar) {
+    if (f.hisse) continue;
+    f.hisse = yeniHisse(f);
+    f.alislar = {};
+    f.netGecmis = [];
+    f.borc = 0;
+  }
+  for (const f of w.firmalar) if (!f.hisse.fiyat) { f.hisse.fiyat = hisseFiyatiHesapla(w, f); f.hisse.gecmis = [f.hisse.fiyat]; }
   w.surum = KAYIT_SURUMU as World["surum"];
   return w;
 }
@@ -121,7 +133,7 @@ function otobuseSoforAta(w: World, b: Bus): void {
   if (p) { p.otobusId = b.id; b.soforId = p.id; }
 }
 
-function yeniId(w: World, onek: string): string {
+export function yeniId(w: World, onek: string): string {
   return `${onek}${w.sonrakiId++}`;
 }
 
@@ -164,7 +176,8 @@ export type Command =
   | { tip: "bakimYap"; firmaId: string; otobusId: string }
   | { tip: "eklentiTak"; firmaId: string; otobusId: string; eklenti: EklentiId }
   | { tip: "kartSec"; firmaId: string; kartId: string; secenek: string }
-  | { tip: "sigortaSec"; firmaId: string; sigorta: "zorunlu" | "kasko" };
+  | { tip: "sigortaSec"; firmaId: string; sigorta: "zorunlu" | "kasko" }
+  | BorsaKomutu;
 
 export type Result = { ok: true; id?: string; donusId?: string } | { ok: false; hata: string };
 
@@ -246,12 +259,19 @@ export function applyCommand(w: World, cmd: Command): Result {
         ziyaret: [],
         rozetler: [],
         gorevDegisti: false,
+        hisse: { fiyat: 0, gecmis: [], sahipler: {} },
+        alislar: {},
+        netGecmis: [],
+        borc: 0,
       };
+      f.hisse = yeniHisse(f);
       if (cmd.sahip) {
         if (w.firmalar.some((x) => x.sahip === cmd.sahip)) return hata("Bu oyuncunun zaten bir firması var");
         f.sahip = cmd.sahip;
       }
       w.firmalar.push(f);
+      f.hisse.fiyat = hisseFiyatiHesapla(w, f);
+      f.hisse.gecmis.push(f.hisse.fiyat);
       if (f.insan) ilkGorevler(w, f);
       for (let i = 0; i < balance.personel.baslangicSofor; i++) soforVer(w, f.id);
       return { ok: true, id: f.id };
@@ -518,6 +538,9 @@ export function applyCommand(w: World, cmd: Command): Result {
       f.sigorta = cmd.sigorta;
       return { ok: true };
     }
+    default:
+      if (BORSA_KOMUTLARI.has(cmd.tip)) return borsaKomutu(w, cmd as BorsaKomutu);
+      return hata("Bilinmeyen komut");
   }
 }
 
@@ -811,7 +834,8 @@ function kalkis(w: World, t: Trip): void {
 /** Simülasyonu 1 oyun dakikası ilerletir. */
 export function step(w: World): void {
   w.dakika++;
-  if (w.dakika % 1440 === 0) gorevGunBasi(w);
+  if (w.dakika % 1440 === 0) { gorevGunBasi(w); borsaGunBasi(w); }
+  if (w.dakika % 60 === 0) borsaSaatlik(w);
   ekonomiAdimi(w, (o) => yeniId(w, o));
   if (w.dakika % 10 === 0) for (const f of w.firmalar) if (f.insan) gorevleriGuncelle(w, f);
   if (w.dakika % 1440 === 0) {
@@ -826,6 +850,7 @@ export function step(w: World): void {
   botAdimi(w);
   kartZamanAsimi(w);
   bekleyenAtamalar(w);
+  iflasKontrol(w);
   for (const b of w.otobusler) {
     if (b.bakimBitisDk !== undefined && w.dakika >= b.bakimBitisDk) {
       b.durum = 100;

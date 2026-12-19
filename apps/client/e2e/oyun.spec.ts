@@ -337,3 +337,33 @@ test("şoförsüz otobüs ayrı görünür; otobüse Filo'dan şoför atanır", 
   await page.getByRole("button", { name: "Hepsi 1" }).click();
   await expect(kart).not.toContainText("Şoför yok");
 });
+
+test("borsa: rakip hissesi alınır, kredi çekilir", async ({ page }) => {
+  const hatalar: string[] = [];
+  page.on("pageerror", (e) => hatalar.push(e.message));
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Borsa Turizm");
+  await page.locator("select").first().selectOption("34");
+  await page.getByLabel("Rakip firma sayısı").selectOption("2");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await page.getByRole("button", { name: "Borsa" }).click();
+  const hisseler = page.getByLabel(/^Hisse /);
+  await expect(hisseler).toHaveCount(3);
+  await expect(hisseler.first()).toContainText("(sen)");
+  const rakip = hisseler.nth(1);
+  await rakip.locator(".kart-baslik").click();
+  await rakip.getByRole("button", { name: "10.000", exact: true }).click();
+  await rakip.getByRole("button", { name: "Al", exact: true }).click();
+  await expect(rakip).toContainText("Sende 10.000");
+  // Hemen satılamaz
+  await rakip.getByRole("button", { name: "Sat", exact: true }).click();
+  await expect(page.getByText("1 oyun saati dolmadan")).toBeVisible();
+  await page.screenshot({ path: "e2e/sonuc-borsa.png" });
+  // Kredi
+  await page.getByRole("button", { name: "Kasa" }).click();
+  await page.getByLabel("Banka").getByRole("button", { name: "+50.000 ₺" }).click();
+  await expect(page.getByLabel("Banka")).toContainText("Borç: 50.000 ₺");
+  await page.getByLabel("Banka").getByRole("button", { name: "Hepsini öde" }).click();
+  await expect(page.getByLabel("Banka")).toContainText("Borç: 0 ₺");
+  expect(hatalar).toEqual([]);
+});
