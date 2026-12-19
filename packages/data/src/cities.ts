@@ -1,6 +1,7 @@
 import { parseCsv } from "./csv.js";
 import { ILLER_CSV } from "./iller.csv.js";
 import { YURTDISI_CSV } from "./yurtdisi.csv.js";
+import { OTOGARLAR_CSV } from "./otogarlar.csv.js";
 
 export type Bolge =
   | "Marmara" | "Ege" | "Akdeniz" | "İç Anadolu" | "Karadeniz" | "Doğu Anadolu" | "Güneydoğu Anadolu";
@@ -11,8 +12,12 @@ export interface City {
   ad: string;
   ulke: string;
   bolge: Bolge | "Yurt dışı";
+  /** Otogarın konumu: otobüsler buraya gelir, harita bunu gösterir. */
   lat: number;
   lon: number;
+  /** İl/şehir merkezinin konumu. */
+  merkez: { lat: number; lon: number };
+  otogarAdi: string;
   /** Bin kişi cinsinden yaklaşık nüfus. */
   nufusBin: number;
   yurtDisi: boolean;
@@ -31,7 +36,7 @@ function num(v: string | undefined, field: string, row: number): number {
   return n;
 }
 
-export function loadIller(): City[] {
+export function loadIller(): Omit<City, "merkez" | "otogarAdi">[] {
   return parseCsv(ILLER_CSV).map((r, i) => {
     if (!BOLGELER.includes(r.bolge ?? "")) throw new Error(`Bilinmeyen bölge: ${r.bolge}`);
     return {
@@ -49,7 +54,7 @@ export function loadIller(): City[] {
 
 const FERIBOT = new Set(["AKT", "ALM"]);
 
-export function loadYurtDisi(): City[] {
+export function loadYurtDisi(): Omit<City, "merkez" | "otogarAdi">[] {
   return parseCsv(YURTDISI_CSV).map((r, i) => ({
     id: r.kod ?? "",
     ad: r.ad ?? "",
@@ -64,6 +69,16 @@ export function loadYurtDisi(): City[] {
   }));
 }
 
+const OTOGAR = new Map(parseCsv(OTOGARLAR_CSV).map((r) => [r.id ?? "", r]));
+
+/** Şehrin konumunu OpenStreetMap'ten bulunan otogarına taşır (bkz. tools/otogar-bul.mjs). */
+function otogaraTasi(c: Omit<City, "merkez" | "otogarAdi">): City {
+  const o = OTOGAR.get(c.id);
+  const merkez = { lat: c.lat, lon: c.lon };
+  if (!o) return { ...c, merkez, otogarAdi: `${c.ad} Otogarı` };
+  return { ...c, lat: Number(o.lat), lon: Number(o.lon), merkez, otogarAdi: o.ad || `${c.ad} Otogarı` };
+}
+
 export function loadAllCities(): City[] {
-  return [...loadIller(), ...loadYurtDisi()];
+  return [...loadIller(), ...loadYurtDisi()].map(otogaraTasi);
 }

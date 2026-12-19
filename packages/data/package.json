@@ -1,1 +1,1 @@
-{ "name": "@otobus/data", "version": "0.1.0", "private": true, "type": "module", "main": "src/index.ts" }
+{"name":"@otobus/data","version":"0.1.0","private":true,"type":"module","main":"src/index.ts","devDependencies":{"@mapbox/vector-tile":"^2.0.5","pbf":"^4.0.2"}}

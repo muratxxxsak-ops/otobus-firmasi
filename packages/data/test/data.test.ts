@@ -58,6 +58,20 @@ describe("yurt dışı şehirleri", () => {
   });
 });
 
+describe("otogarlar", () => {
+  const all = loadAllCities();
+  it("her şehrin otogarı var ve şehir merkezine 12 km'den yakın", () => {
+    for (const c of all) {
+      const km = Math.hypot((c.lat - c.merkez.lat) * 111, (c.lon - c.merkez.lon) * 111 * Math.cos((c.lat * Math.PI) / 180));
+      expect(km, `${c.ad}: ${c.otogarAdi}`).toBeLessThan(12);
+      expect(c.otogarAdi.length).toBeGreaterThan(2);
+    }
+  });
+  it("İstanbul'un ana otogarı Esenler", () => {
+    expect(all.find((c) => c.id === "34")!.otogarAdi).toMatch(/Esenler/);
+  });
+});
+
 describe("denge ayarları", () => {
   it("otobüs tipleri tekil ve mantıklı", () => {
     const t = balance.filo.tipler;
