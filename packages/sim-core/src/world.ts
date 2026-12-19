@@ -830,3 +830,23 @@ export function satisKanaliCarpani(f: Company, sehirId: string): number {
   const k = satisKanali(f, sehirId);
   return k === "sube" ? 1 : k === "acente" ? balance.acente.talepCarpani : balance.sube.subesizTalepCarpani;
 }
+
+/**
+ * Sefer planı: her durağa tahmini varış ve oradan kalkış dakikası (molalar ve durak beklemesi dahil).
+ * Son durağın kalkışı yoktur. tahminiSureDk ile aynı kuralları kullanır.
+ */
+export function durakSaatleri(segmentKm: number[], hiz: SpeedRule, kalkisDk: number): { varisDk: number; kalkisDk?: number }[] {
+  const v = (balance.filo.seyirHiziKmSa * HIZ[hiz].hiz) / 60;
+  const out: { varisDk: number; kalkisDk?: number }[] = [{ varisDk: kalkisDk, kalkisDk }];
+  let saat = kalkisDk, surus = 0;
+  segmentKm.forEach((km, i) => {
+    const dk = km / v;
+    const onceki = Math.floor(surus / balance.olay.molaSurusDk);
+    surus += dk;
+    saat += dk + (Math.floor(surus / balance.olay.molaSurusDk) - onceki) * balance.olay.molaDk;
+    const son = i === segmentKm.length - 1;
+    out.push({ varisDk: Math.ceil(saat), kalkisDk: son ? undefined : Math.ceil(saat) + balance.filo.durakBeklemeDk });
+    if (!son) saat += balance.filo.durakBeklemeDk;
+  });
+  return out;
+}

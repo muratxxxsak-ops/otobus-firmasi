@@ -1,7 +1,7 @@
 <script lang="ts">
   import { balance, busType, type BusTypeId, type FuelType, type IkramId } from "@otobus/data";
   import {
-    adaylar, applyCommand, bakimBilgisi, calisanlar, createWorld, formatZaman, giseTahmini, otobusFiyati, otobusMusaitlik,
+    adaylar, applyCommand, bakimBilgisi, calisanlar, createWorld, durakSaatleri, formatZaman, segmentler, giseTahmini, otobusFiyati, otobusMusaitlik,
     step, subeFiyati, type Command, type SpeedRule, type World,
   } from "@otobus/sim-core";
   import MapView from "./MapView.svelte";
@@ -21,7 +21,7 @@
   let donusBekleme = $state(30);
   let tekrarBekleme = $state(60);
   let acenteSehir = $state("");
-  const BEKLEMELER = [[30, "30 dk"], [60, "1 saat"], [120, "2 saat"], [180, "3 saat"], [360, "6 saat"]] as const;
+  const BEKLEMELER = [[30, "30 dk"], [60, "1 saat"], [90, "1,5 saat"], [120, "2 saat"], [180, "3 saat"], [240, "4 saat"], [360, "6 saat"], [480, "8 saat"], [720, "12 saat"]] as const;
   const KATEGORI: Record<string, string> = {
     bilet: "Bilet satışı", iade: "İadeler", "otobus-alim": "Otobüs alımı", "sube-acilis": "Şube açılışı", yakit: "Yakıt, aşınma, yol",
     personel: "Maaşlar", bakim: "Bakım", "yol-ucreti": "Yol ücreti", ikram: "İkram", eklenti: "Eklentiler", odul: "Ödüller", diger: "Diğer",
@@ -37,7 +37,14 @@
   // Sefer planlama
   let duraklar: string[] = $state([]);
   let seciliOtobus = $state("");
-  let kalkisSaat = $state(6);
+  /** Kalkış: şu andan itibaren yarım saatlik dilimlerden biri (0 = otomatik: 6 saat sonraki ilk tam saat). */
+  let kalkisSecim = $state(0);
+  const kalkisSecenekleri = $derived.by(() => {
+    surum;
+    if (!world) return [];
+    const ilk = Math.ceil((world.dakika + 60) / 30) * 30;
+    return Array.from({ length: 96 }, (_, i) => ilk + i * 30);
+  });
   let hizKurali: SpeedRule = $state("normal");
 
   // Otobüs alma
@@ -101,6 +108,18 @@
     if (!world || duraklar.length < 2) return null;
     return giseTahmini(world, { firmaId: benimId, otobusId: seciliOtobus, duraklar, kalkisDk: kalkisDakikasi(), hiz: hizKurali, ikram });
   });
+  // Sefer planı: her şehre varış ve dönüşün saatleri
+  const plan = $derived.by(() => {
+    surum;
+    if (!world || duraklar.length < 2) return null;
+    const seg = segmentler(world, duraklar);
+    const gidis = durakSaatleri(seg, hizKurali, kalkisDakikasi());
+    const varis = gidis[gidis.length - 1]!.varisDk;
+    const donusKalkis = varis + donusBekleme;
+    const donus = durakSaatleri([...seg].reverse(), hizKurali, donusKalkis);
+    return { gidis, varis, donus, donusDuraklar: [...duraklar].reverse() };
+  });
+  const saatYaz = (dk: number) => formatZaman(dk).replace("Gün ", "G").replace(",", "");
   const varisSubeli = $derived(duraklar.length > 1 && !!ben?.subeler.includes(duraklar[duraklar.length - 1]!));
   $effect(() => { if (!varisSubeli && donusTuru === "tek") donusTuru = "donus"; });
   const kartlarim = $derived.by(() => { surum; return (world?.kartlar ?? []).filter((k) => k.firmaId === benimId).map((k) => ({ ...k })); });
@@ -109,7 +128,8 @@
 
   function kalkisDakikasi(): number {
     if (!world) return 0;
-    return world.dakika + kalkisSaat * 60;
+    if (kalkisSecim > world.dakika + 30) return kalkisSecim;
+    return Math.ceil((world.dakika + 6 * 60) / 60) * 60;
   }
 
   function sehreDokun(id: string) {
@@ -233,8 +253,8 @@
       </label>
       {#if donusTuru !== "tek"}
         <div class="satir">
-          <label>Varınca dönüş
-            <select bind:value={donusBekleme}>{#each BEKLEMELER as [dk, ad]}<option value={dk}>{ad} sonra</option>{/each}</select>
+          <label>Dönüş saat kaçta
+            <select bind:value={donusBekleme}>{#each BEKLEMELER as [dk, ad]}<option value={dk}>{plan ? `${saatYaz(plan.varis + dk)} (varıştan ${ad} sonra)` : `${ad} sonra`}</option>{/each}</select>
           </label>
           {#if donusTuru === "hat"}
             <label>Dönünce yeni tur
@@ -243,15 +263,35 @@
           {/if}
         </div>
         {#if onizleme && duraklar.length > 1}
-          <p class="ipucu">Dönüş kalkışı yaklaşık {formatZaman(kalkisDakikasi() + onizleme.sureDk + donusBekleme)}. Dönüş biletleri hemen satışa çıkar{ben?.subeler.includes(duraklar[duraklar.length - 1]!) ? "" : ben?.acenteler.includes(duraklar[duraklar.length - 1]!) ? " (acenten satıyor)" : " (orada şuben yok: sadece internetten, acente açarsan daha çok satar)"}.</p>
+          <p class="ipucu">Dönüş biletleri hemen satışa çıkar{ben?.subeler.includes(duraklar[duraklar.length - 1]!) ? "" : ben?.acenteler.includes(duraklar[duraklar.length - 1]!) ? " (acenten satıyor)" : " (orada şuben yok: sadece internetten, acente açarsan daha çok satar)"}.</p>
         {/if}
       {/if}
       <div class="satir">
-        <label>Kaç saat sonra kalksın <input type="number" min="1" max="48" bind:value={kalkisSaat} /></label>
+        <label>Kalkış saati
+          <select bind:value={kalkisSecim}>
+            <option value={0}>{saatYaz(kalkisDakikasi())} (önerilen)</option>
+            {#each kalkisSecenekleri as dk}<option value={dk}>{saatYaz(dk)}</option>{/each}
+          </select>
+        </label>
         <label>Sürüş
           <select bind:value={hizKurali}><option value="yavas">Yavaş ve dikkatli</option><option value="normal">Normal</option><option value="hizli">Hızlı</option></select>
         </label>
       </div>
+      {#if plan}
+        <div class="plan" aria-label="Sefer planı">
+          <strong>Gidiş</strong>
+          {#each plan.gidis as d, i}
+            <div class="satir"><span>{world.sehirler[duraklar[i]!]?.ad}</span><span>{i === 0 ? `kalkış ${saatYaz(d.kalkisDk!)}` : `varış ${saatYaz(d.varisDk)}`}</span></div>
+          {/each}
+          {#if donusTuru !== "tek"}
+            <strong>Dönüş{donusTuru === "hat" ? " (her turda tekrar eder)" : ""}</strong>
+            {#each plan.donus as d, i}
+              <div class="satir"><span>{world.sehirler[plan.donusDuraklar[i]!]?.ad}</span><span>{i === 0 ? `kalkış ${saatYaz(d.kalkisDk!)}` : `varış ${saatYaz(d.varisDk)}`}</span></div>
+            {/each}
+          {/if}
+          <small class="ipucu">Saatler tahmini: kaza, kar ya da yol kapanması rötar yaptırabilir. Molalar dahil.</small>
+        </div>
+      {/if}
       <button class="primary" disabled={duraklar.length < 2 || !seciliOtobus} onclick={seferAc}>Seferi aç</button>
 
     {:else if sekme === "seferler"}
@@ -406,6 +446,8 @@
   .eklenti small { color: #94a3b8; }
   h4 { margin: 6px 0 0; font-size: 14px; }
   .harita { position: relative; }
+  .plan { display: flex; flex-direction: column; gap: 2px; background: #1e293b; border-radius: 10px; padding: 8px 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .plan strong { margin-top: 4px; color: #fbbf24; }
   .olay-karti { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 5; background: #111827; border: 2px solid #f59e0b; border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
   .olay-karti button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; }
   .olay-karti button small { opacity: .8; }

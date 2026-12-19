@@ -211,7 +211,9 @@ test("gidiş-dönüş ve tekrarlı hat açılır, olay kartı seçilebilir", asy
   const donus = page.getByRole("combobox", { name: "Dönüş türü" });
   await expect(donus.locator("option[value=tek]")).toHaveAttribute("disabled", "");
   await donus.selectOption("hat");
-  await expect(page.getByText(/Dönüş kalkışı yaklaşık/)).toBeVisible();
+  await expect(page.getByLabel("Sefer planı")).toContainText("Konya");
+  await expect(page.getByLabel("Sefer planı")).toContainText("Dönüş");
+  await page.getByLabel("Sefer planı").screenshot({ path: "e2e/sonuc-plan.png" });
   await page.getByRole("button", { name: "Seferi aç" }).click();
   await expect(page.getByText(/Hat açıldı/)).toBeVisible();
   await page.getByRole("button", { name: "Seferler" }).click();

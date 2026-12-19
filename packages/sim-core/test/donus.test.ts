@@ -79,3 +79,17 @@ describe("tekrarlı hat", () => {
     expect(applyCommand(w, { tip: "hatAc", firmaId, otobusId: otobusler[0]!, duraklar: ["34", "41"], kalkisDk: 2000, hiz: "normal", donusBeklemeDk: 30, tekrarBeklemeDk: 60 }).ok).toBe(false);
   });
 });
+
+describe("durak saatleri", () => {
+  it("her durağa varış saati verilir, son varış tahmini süreyle aynı", async () => {
+    const { durakSaatleri, segmentler, tahminiSureDk } = await import("../src/index.js");
+    const { w } = ornekDunya(6);
+    const seg = segmentler(w, ["34", "41", "6", "61"]);
+    const s = durakSaatleri(seg, "normal", 360);
+    expect(s).toHaveLength(4);
+    expect(s[0]!.kalkisDk).toBe(360);
+    for (let i = 1; i < s.length; i++) expect(s[i]!.varisDk).toBeGreaterThan(s[i - 1]!.kalkisDk!);
+    expect(s[3]!.kalkisDk).toBeUndefined();
+    expect(Math.abs(s[3]!.varisDk - (360 + tahminiSureDk(seg, "normal")))).toBeLessThanOrEqual(2);
+  });
+});
