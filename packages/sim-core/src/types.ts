@@ -143,6 +143,8 @@ export interface Personel {
   moral: number;
   /** Atandığı otobüs. */
   otobusId?: string;
+  /** Otobüs yoldayken yapılan atama: otobüs bir şehre varınca binecek. */
+  bekledigiOtobusId?: string;
 }
 
 export interface Haber {

@@ -314,3 +314,26 @@ test("otobüslerin plakası var, boştakiler ayrı görünür, boştaki otobüse
   await page.screenshot({ path: "e2e/sonuc-filo.png" });
   expect(hatalar).toEqual([]);
 });
+
+test("şoförsüz otobüs ayrı görünür; otobüse Filo'dan şoför atanır", async ({ page }) => {
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Ekip Turizm");
+  await page.locator("select").first().selectOption("34");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.getByRole("button", { name: "Satın al" }).click();
+  // Şoförü boşa al: otobüs şoförsüz kalır
+  await page.getByRole("button", { name: "Personel" }).click();
+  await page.getByLabel(/^Çalışan /).filter({ has: page.locator("span.plaka", { hasText: "34 ET 101" }) }).getByLabel("Otobüse ata").selectOption("");
+  await expect(page.getByRole("button", { name: "🟡 Boşta 3" })).toBeVisible();
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.getByRole("button", { name: "⚠️ Şoförsüz 1" }).click();
+  const kart = page.getByLabel("Otobüs 34 ET 101");
+  await expect(kart).toContainText("Şoför yok");
+  await kart.locator(".kart-baslik").click();
+  await kart.getByLabel("Şoför ata").selectOption({ index: 1 });
+  await expect(page.getByRole("button", { name: "⚠️ Şoförsüz 0" })).toBeVisible();
+  await page.getByRole("button", { name: "Hepsi 1" }).click();
+  await expect(kart).not.toContainText("Şoför yok");
+});

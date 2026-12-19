@@ -5,7 +5,7 @@ import { roadKm } from "./geo.js";
 import { post } from "./ledger.js";
 import { biletFiyati, tabanFiyat } from "./pricing.js";
 import { chance, createRng, poisson, range } from "./rng.js";
-import type { Bus, Company, Hat, PriceRule, SpeedRule, Trip, World } from "./types.js";
+import type { Bus, Company, Hat, Personel, PriceRule, SpeedRule, Trip, World } from "./types.js";
 import {
   adaylariTamamla, ekonomiAdimi, haberEkle, ikramMaliyeti, konforPuani, personelBul, personeliBirak, puanIsle, yeniPersonel,
 } from "./ekonomi.js";
@@ -404,27 +404,22 @@ export function applyCommand(w: World, cmd: Command): Result {
     case "personelCikar": {
       const p = personelBul(w, cmd.personelId);
       if (!p || p.firmaId !== cmd.firmaId) return hata("Çalışan bulunamadı");
-      if (p.otobusId && otobusAktif(w, p.otobusId)) return hata("Açık seferi olan otobüsün ekibi çıkarılamaz");
+      if (p.otobusId && otobusYolda(w, p.otobusId)) return hata("Otobüs yolda: çalışan otobüs varınca çıkarılabilir");
       personeliBirak(w, p);
       return { ok: true };
     }
     case "personelAta": {
       const p = personelBul(w, cmd.personelId);
       if (!p || p.firmaId !== cmd.firmaId) return hata("Çalışan bulunamadı");
-      if (p.otobusId && otobusAktif(w, p.otobusId)) return hata("Çalışanın şu anki otobüsünün açık seferi var");
       const b = cmd.otobusId ? otobus(w, cmd.otobusId) : undefined;
       if (cmd.otobusId && (!b || b.firmaId !== cmd.firmaId)) return hata("Otobüs bulunamadı");
-      if (b && otobusAktif(w, b.id)) return hata("Açık seferi olan otobüsün ekibi değiştirilemez");
-      // eski yerinden ayır
-      const eski = p.otobusId ? otobus(w, p.otobusId) : undefined;
-      if (eski?.soforId === p.id) eski.soforId = undefined;
-      if (eski?.hostesId === p.id) eski.hostesId = undefined;
-      p.otobusId = undefined;
-      if (b) {
-        const yerindeki = personelBul(w, p.rol === "sofor" ? b.soforId : b.hostesId);
-        if (yerindeki) yerindeki.otobusId = undefined;
-        atama(p, b);
+      if ((b?.id ?? undefined) === p.otobusId) { p.bekledigiOtobusId = undefined; return { ok: true }; }
+      // Çalışanın otobüsü ya da hedef otobüs yoldaysa atama bekler: otobüs şehre varınca yapılır
+      if ((p.otobusId && otobusYolda(w, p.otobusId)) || (b && otobusYolda(w, b.id))) {
+        p.bekledigiOtobusId = b?.id ?? BOSA;
+        return { ok: true, id: "bekliyor" };
       }
+      ataSimdi(w, p, b);
       return { ok: true };
     }
     case "bakimYap": {
@@ -550,6 +545,36 @@ function hattiSurdur(w: World, t: Trip): void {
   } else {
     h.aktif = false;
     if (f.insan) haberEkle(w, "firma", `${f.ad}: ${h.duraklar.map((id) => sehir(w, id).ad).join("-")} hattı durdu (${r.hata})`);
+  }
+}
+
+const BOSA = "-";
+
+function otobusYolda(w: World, otobusId: string): boolean {
+  return w.seferler.some((t) => t.otobusId === otobusId && t.durum === "yolda");
+}
+
+function ataSimdi(w: World, p: Personel, b: Bus | undefined): void {
+  p.bekledigiOtobusId = undefined;
+  const eski = p.otobusId ? otobus(w, p.otobusId) : undefined;
+  if (eski?.soforId === p.id) eski.soforId = undefined;
+  if (eski?.hostesId === p.id) eski.hostesId = undefined;
+  p.otobusId = undefined;
+  if (b) {
+    const yerindeki = personelBul(w, p.rol === "sofor" ? b.soforId : b.hostesId);
+    if (yerindeki) yerindeki.otobusId = undefined;
+    atama(p, b);
+  }
+}
+
+/** Bekleyen ekip atamaları: ilgili otobüsler artık yolda değilse yapılır. */
+function bekleyenAtamalar(w: World): void {
+  for (const p of w.personel) {
+    if (!p.bekledigiOtobusId || !p.firmaId) continue;
+    const b = p.bekledigiOtobusId === BOSA ? undefined : otobus(w, p.bekledigiOtobusId);
+    if (p.bekledigiOtobusId !== BOSA && (!b || b.firmaId !== p.firmaId)) { p.bekledigiOtobusId = undefined; continue; }
+    if ((p.otobusId && otobusYolda(w, p.otobusId)) || (b && otobusYolda(w, b.id))) continue;
+    ataSimdi(w, p, b);
   }
 }
 
@@ -800,6 +825,7 @@ export function step(w: World): void {
   if (w.dakika % 360 === 0) arsivBuda(w);
   botAdimi(w);
   kartZamanAsimi(w);
+  bekleyenAtamalar(w);
   for (const b of w.otobusler) {
     if (b.bakimBitisDk !== undefined && w.dakika >= b.bakimBitisDk) {
       b.durum = 100;

@@ -110,6 +110,7 @@ export function personeliBirak(w: World, p: Personel): void {
   if (b?.soforId === p.id) b.soforId = undefined;
   if (b?.hostesId === p.id) b.hostesId = undefined;
   p.otobusId = undefined;
+  p.bekledigiOtobusId = undefined;
   p.firmaId = null;
   p.moral = Math.max(p.moral, 60);
 }

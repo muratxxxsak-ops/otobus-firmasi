@@ -42,10 +42,11 @@ describe("personel", () => {
     expect(adaylar(w).map((p) => p.id).join()).not.toBe(onceki);
   });
 
-  it("açık seferi olan otobüsün şoförü çıkarılamaz; çıkarılan kişi ilana döner", () => {
+  it("yoldaki otobüsün şoförü çıkarılamaz; çıkarılan kişi ilana döner", () => {
     const { w, firmaId, otobusler } = ornekDunya(3);
     const b = otobus(w, otobusler[0]!)!;
     ok(w, { tip: "seferAc", firmaId, otobusId: b.id, duraklar: ["34", "6"], kalkisDk: 300, hiz: "normal" });
+    runChecked(w, 310);
     expect(applyCommand(w, { tip: "personelCikar", firmaId, personelId: b.soforId! }).ok).toBe(false);
     const diger = otobus(w, otobusler[1]!)!;
     const sid = diger.soforId!;
@@ -230,5 +231,36 @@ describe("kayıt göçü", () => {
     expect(yeni.otobusler.every((b) => b.soforId)).toBe(true);
     expect(adaylar(yeni).length).toBeGreaterThan(0);
     runChecked(yeni, 100);
+  });
+});
+
+describe("yoldaki otobüse ekip ataması", () => {
+  it("otobüs yoldayken atanan şoför bekler, otobüs varınca biner; sefer iptal olmaz", () => {
+    const { w, firmaId, otobusler } = ornekDunya(11);
+    const [b1, b2] = [otobus(w, otobusler[0]!)!, otobus(w, otobusler[1]!)!];
+    const seferId = ok(w, { tip: "seferAc", firmaId, otobusId: b1.id, duraklar: ["34", "16"], kalkisDk: 60, hiz: "normal" });
+    runChecked(w, 70);
+    expect(sefer(w, seferId)!.durum).toBe("yolda");
+    // b2'nin şoförü yoldaki b1'e atanmak istenir: bekler
+    const sofor2 = b2.soforId!;
+    const sofor1 = b1.soforId!;
+    expect(applyCommand(w, { tip: "personelAta", firmaId, personelId: sofor2, otobusId: b1.id })).toEqual({ ok: true, id: "bekliyor" });
+    expect(b1.soforId).toBe(sofor1);
+    expect(sefer(w, seferId)!.durum).toBe("yolda");
+    runChecked(w, 600);
+    expect(sefer(w, seferId)!.durum).toBe("tamamlandi");
+    expect(b1.soforId).toBe(sofor2);
+    expect(b2.soforId).toBeUndefined();
+    expect(w.personel.find((p) => p.id === sofor1)!.otobusId).toBeUndefined();
+    expect(w.personel.find((p) => p.id === sofor2)!.bekledigiOtobusId).toBeUndefined();
+  });
+
+  it("satışta (henüz kalkmamış) seferi olan otobüsün ekibi hemen değişir", () => {
+    const { w, firmaId, otobusler } = ornekDunya(12);
+    const [b1, b2] = [otobus(w, otobusler[0]!)!, otobus(w, otobusler[1]!)!];
+    ok(w, { tip: "seferAc", firmaId, otobusId: b1.id, duraklar: ["34", "16"], kalkisDk: 300, hiz: "normal" });
+    const s2 = b2.soforId!;
+    expect(applyCommand(w, { tip: "personelAta", firmaId, personelId: s2, otobusId: b1.id })).toEqual({ ok: true });
+    expect(b1.soforId).toBe(s2);
   });
 });
