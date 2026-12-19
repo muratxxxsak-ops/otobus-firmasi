@@ -1,11 +1,13 @@
 <script lang="ts">
   import maplibregl, { type GeoJSONSource, type StyleSpecification } from "maplibre-gl";
   import "maplibre-gl/dist/maplibre-gl.css";
-  import { cizgiNoktasi, rota, yolCizgileri, type Nokta, type World } from "@otobus/sim-core";
+  import { cizgiNoktasi, firmaBasHarfleri, otogarDurumu, peronSayisi, rota, yolCizgileri, type Nokta, type World } from "@otobus/sim-core";
 
-  let { world, firmaId, secili = [], onSehir }: {
+  let { world, firmaId, secili = [], onSehir, onOtogar, takip = "", onTakipBitti }: {
     world: World; firmaId: string; secili?: string[]; onSehir: (id: string) => void;
+    onOtogar?: (id: string) => void; takip?: string; onTakipBitti?: () => void;
   } = $props();
+  let yakinSehir = $state("");
 
   /** Gerçek harita: OpenFreeMap (OpenStreetMap verisi, ücretsiz, anahtarsız). */
   const STIL_URL = "https://tiles.openfreemap.org/styles/liberty";
@@ -65,9 +67,10 @@
       const a = world.sehirler[t.duraklar[t.segment]!]!;
       const b = world.sehirler[t.duraklar[Math.min(t.segment + 1, t.duraklar.length - 1)]!]!;
       const p = Math.min(1, t.segmentIlerlemeKm / (t.segmentKm[t.segment] || 1));
+      const f = world.firmalar.find((x) => x.id === t.firmaId);
       out.push({
         type: "Feature",
-        properties: { benim: t.firmaId === firmaId, sefer: t.id },
+        properties: { benim: t.firmaId === firmaId, sefer: t.id, renk: f?.kimlik?.renk ?? "#94a3b8", serit: f?.kimlik?.serit ?? "#ffffff" },
         // Otobüs, bu aradaki gerçek yol çizgisi üzerinde aldığı yol oranında ilerler.
         geometry: { type: "Point", coordinates: cizgiNoktasi(rota(a, b).cizgi, p) },
       });
@@ -107,7 +110,7 @@
       },
     });
     m.addLayer({
-      id: "sehirler", type: "circle", source: "sehirler",
+      id: "sehirler", type: "circle", source: "sehirler", maxzoom: 13,
       paint: {
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, ["interpolate", ["linear"], ["get", "nufus"], 50, 3, 15000, 9], 9, ["interpolate", ["linear"], ["get", "nufus"], 50, 7, 15000, 16]],
         "circle-color": ["case", ["get", "sube"], "#f59e0b", ["get", "dis"], "#8b5cf6", "#334155"],
@@ -130,12 +133,52 @@
     m.addLayer({
       id: "otobusler", type: "circle", source: "otobusler",
       paint: {
-        "circle-radius": 7,
-        "circle-color": ["case", ["get", "benim"], "#0284c7", "#94a3b8"],
-        "circle-stroke-color": "#ffffff",
-        "circle-stroke-width": 2,
+        "circle-radius": ["case", ["get", "benim"], 8, 6],
+        "circle-color": ["get", "renk"],
+        "circle-stroke-color": ["case", ["get", "benim"], "#fbbf24", ["get", "serit"]],
+        "circle-stroke-width": ["case", ["get", "benim"], 3, 2],
       },
     });
+    // En yakın zoomda otogar peronları ve perondaki otobüsler
+    m.addSource("peronlar", { type: "geojson", data: peronVerisi() });
+    m.addLayer({ id: "peron-zemin", type: "fill", source: "peronlar", minzoom: 13, filter: ["==", ["get", "tur"], "peron"], paint: { "fill-color": "#64748b", "fill-outline-color": "#f8fafc", "fill-opacity": 0.85 } });
+    m.addLayer({ id: "peron-otobus", type: "fill", source: "peronlar", minzoom: 13, filter: ["==", ["get", "tur"], "otobus"], paint: { "fill-color": ["get", "renk"], "fill-outline-color": ["get", "serit"] } });
+    m.addLayer({
+      id: "peron-no", type: "symbol", source: "peronlar", minzoom: 15.5, filter: ["==", ["get", "tur"], "no"],
+      layout: { "text-field": ["get", "metin"], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-allow-overlap": true },
+      paint: { "text-color": "#fde68a", "text-halo-color": "#111827", "text-halo-width": 1.4 },
+    });
+  }
+
+  /** Otogarın peronları: şehir noktasının çevresinde gerçek ölçeğe yakın dikdörtgenler (metre). */
+  function peronVerisi(): GeoJSON.FeatureCollection {
+    const out: GeoJSON.Feature[] = [];
+    if (!harita || harita.getZoom() < 12.5) return { type: "FeatureCollection", features: out };
+    const sinir = harita.getBounds();
+    for (const c of Object.values(world.sehirler)) {
+      if (!sinir.contains([c.lon, c.lat])) continue;
+      const n = peronSayisi(c);
+      const sira = n <= 8 ? 1 : n <= 16 ? 2 : 3;
+      const sutun = Math.ceil(n / sira);
+      const mx = 1 / (111_320 * Math.cos((c.lat * Math.PI) / 180)), my = 1 / 110_540;
+      const pw = 14, ph = 30, ara = 22;
+      const x0 = -(sutun * pw) / 2, y0 = (sira * (ph + ara)) / 2;
+      const dikdortgen = (x: number, y: number, w: number, h: number): GeoJSON.Polygon => ({
+        type: "Polygon", coordinates: [[[c.lon + x * mx, c.lat + y * my], [c.lon + (x + w) * mx, c.lat + y * my], [c.lon + (x + w) * mx, c.lat + (y - h) * my], [c.lon + x * mx, c.lat + (y - h) * my], [c.lon + x * mx, c.lat + y * my]]],
+      });
+      const yer = (i: number) => ({ x: x0 + (i % sutun) * pw, y: y0 - Math.floor(i / sutun) * (ph + ara) });
+      for (let i = 0; i < n; i++) {
+        const { x, y } = yer(i);
+        out.push({ type: "Feature", properties: { tur: "peron" }, geometry: dikdortgen(x + 1, y, pw - 2, ph) });
+        out.push({ type: "Feature", properties: { tur: "no", metin: String(i + 1) }, geometry: { type: "Point", coordinates: [c.lon + (x + pw / 2) * mx, c.lat + (y - ph - 5) * my] } });
+      }
+      for (const o of otogarDurumu(world, c.id)) {
+        const { x, y } = yer(o.peron - 1);
+        const f = world.firmalar.find((z) => z.id === o.firmaId);
+        out.push({ type: "Feature", properties: { tur: "otobus", renk: f?.kimlik.renk ?? "#94a3b8", serit: f?.kimlik.serit ?? "#fff", harf: f ? firmaBasHarfleri(f) : "" }, geometry: dikdortgen(x + 3.5, y - 2, pw - 7, ph - 5) });
+      }
+    }
+    return { type: "FeatureCollection", features: out };
   }
 
   let sonSehirAnahtari = "";
@@ -156,6 +199,23 @@
       (harita.getSource("hatlar") as GeoJSONSource | undefined)?.setData(hatVerisi());
     }
     (harita.getSource("otobusler") as GeoJSONSource | undefined)?.setData(otobusVerisi());
+    const z = harita.getZoom();
+    if (z >= 12.5) (harita.getSource("peronlar") as GeoJSONSource | undefined)?.setData(peronVerisi());
+    // Ekranın ortasına en yakın şehir: otogar düğmesi için
+    if (z >= 10) {
+      const m = harita.getCenter();
+      let en = "", d = Infinity;
+      for (const c of Object.values(world.sehirler)) { const x = Math.hypot(c.lon - m.lng, c.lat - m.lat); if (x < d) { d = x; en = c.id; } }
+      yakinSehir = d < 0.6 ? en : "";
+    } else yakinSehir = "";
+    // Takip modu: kamera seçilen otobüsü izler
+    if (takip) {
+      const t = world.seferler.find((x) => x.id === takip);
+      if (!t || t.durum !== "yolda") { onTakipBitti?.(); return; }
+      const a = world.sehirler[t.duraklar[t.segment]!]!, b = world.sehirler[t.duraklar[Math.min(t.segment + 1, t.duraklar.length - 1)]!]!;
+      const p = cizgiNoktasi(rota(a, b).cizgi, Math.min(1, t.segmentIlerlemeKm / (t.segmentKm[t.segment] || 1)));
+      harita.jumpTo({ center: p as [number, number], zoom: Math.max(z, 9) });
+    }
   }
 
   function enYakinSehir(x: number, y: number): string | null {
@@ -203,7 +263,7 @@
         bounds: TURKIYE,
         fitBoundsOptions: { padding: 10 },
         minZoom: 3,
-        maxZoom: 14,
+        maxZoom: 17.5,
         attributionControl: { compact: true },
         dragRotate: false,
         pitchWithRotate: false,
@@ -218,6 +278,7 @@
         // Telif yazısı küçük "i" düğmesi olarak kalsın, haritayı kapatmasın
         kap.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
       });
+      m.on("dragstart", () => onTakipBitti?.());
       m.on("click", (e) => { const id = enYakinSehir(e.point.x, e.point.y); if (id) onSehir(id); });
     });
     const zamanlayici = setInterval(guncelle, 250);
@@ -226,6 +287,8 @@
 
   // Seçim değişince hemen çiz
   $effect(() => { secili; guncelle(); });
+  // Takip başlayınca hemen yakınlaş
+  $effect(() => { if (takip && harita) { harita.setZoom(Math.max(harita.getZoom(), 9)); guncelle(); } });
 </script>
 
 <div class="kap">
@@ -233,13 +296,20 @@
   <div class="kontrol">
     <button aria-label="Yakınlaştır" onclick={() => harita?.zoomIn()}>+</button>
     <button aria-label="Uzaklaştır" onclick={() => harita?.zoomOut()}>−</button>
-    <button aria-label="Türkiye'ye dön" onclick={() => harita?.fitBounds(TURKIYE, { padding: 10 })}>⌂</button>
+    <button aria-label="Türkiye'ye dön" onclick={() => { onTakipBitti?.(); harita?.fitBounds(TURKIYE, { padding: 10 }); }}>⌂</button>
   </div>
+  {#if yakinSehir && onOtogar && !takip}
+    <button class="otogar-dugme" onclick={() => onOtogar(yakinSehir)}>🚏 {world.sehirler[yakinSehir]?.ad} otogarı</button>
+  {/if}
+  {#if takip}
+    <button class="otogar-dugme" onclick={() => onTakipBitti?.()}>🎥 Takibi bırak</button>
+  {/if}
 </div>
 
 <style>
   .kap { position: relative; width: 100%; height: 100%; }
   .harita { position: absolute; inset: 0; background: #dfe7ef; }
   .kontrol { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
+  .otogar-dugme { position: absolute; left: 8px; bottom: 30px; z-index: 2; background: #111827; color: #fbbf24; border: 1px solid #fbbf24; padding: 6px 10px; font-weight: 700; }
   .kontrol button { width: 46px; height: 46px; padding: 0; font-size: 26px; font-weight: 700; background: #f59e0b; color: #111827; border-color: #f59e0b; }
 </style>

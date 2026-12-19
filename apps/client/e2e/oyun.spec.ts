@@ -429,3 +429,85 @@ test("yurt dışı: izin alınır, Sofya seferi açılır, sınırda kimlik kont
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(hatalar).toEqual([]);
 });
+
+test("otogar sahnesi, peronlar, şehir kartı, albüm, firma kimliği ve takip", async ({ page }) => {
+  const hatalar: string[] = [];
+  page.on("pageerror", (e) => hatalar.push(e.message));
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Peron Turizm");
+  await page.locator("select").first().selectOption("34");
+  await page.getByLabel("Rakip firma sayısı").selectOption("3");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.getByRole("button", { name: "Satın al" }).click();
+  // Konya seferi, kalkışa yakın: otobüs perona yanaşmış olsun
+  await page.getByRole("button", { name: "Sefer aç" }).click();
+  const harita = page.locator("div.harita");
+  await harita.click({ position: await sehirNoktasi(page, 28.98, 41.01) });
+  await harita.click({ position: await sehirNoktasi(page, 32.48, 37.87) });
+  await page.locator("label", { hasText: "Otobüs" }).locator("select").selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Seferi aç" }).click();
+  await expect(page.getByText(/seferi açıldı/)).toBeVisible();
+  await page.evaluate(() => {
+    const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
+    const w = JSON.parse(localStorage.getItem(k)!);
+    const t = w.seferler.find((s: any) => s.duraklar[0] === "34" && s.firmaId === w.firmalar.find((f: any) => f.insan).id);
+    w.dakika = t.kalkisDk - 20;
+    localStorage.setItem(k, JSON.stringify(w));
+  });
+  await page.reload();
+  // İstanbul otogarına yakınlaş: peronlar haritada görünür
+  await page.waitForFunction(() => (window as any).__haritaHazir === true, null, { timeout: 30_000 });
+  const ist = await page.evaluate(() => { const w = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!)!); return [w.sehirler["34"].lon, w.sehirler["34"].lat]; });
+  await page.evaluate((c) => (window as any).__harita.jumpTo({ center: c, zoom: 16.5 }), ist);
+  await page.waitForTimeout(800);
+  const peron = await page.evaluate(() => (window as any).__harita.querySourceFeatures("peronlar").filter((f: any) => f.properties.tur === "peron").length);
+  expect(peron).toBeGreaterThanOrEqual(22);
+  const perondaki = await page.evaluate(() => (window as any).__harita.querySourceFeatures("peronlar").filter((f: any) => f.properties.tur === "otobus").length);
+  expect(perondaki).toBeGreaterThanOrEqual(1);
+  await page.screenshot({ path: "e2e/sonuc-peron-harita.png" });
+  // Otogar sahnesi
+  await page.getByRole("button", { name: /İstanbul otogarı/ }).click();
+  const sahne = page.getByRole("dialog", { name: "İstanbul otogarı" });
+  await expect(sahne).toBeVisible();
+  await expect(sahne).toContainText("peron");
+  await expect(sahne.getByLabel("Kalkış tablosu")).toContainText("Konya");
+  await page.waitForTimeout(2500);
+  await sahne.screenshot({ path: "e2e/sonuc-otogar.png" });
+  await sahne.getByRole("button", { name: "Otogarı kapat" }).click();
+  await expect(sahne).toHaveCount(0);
+
+  // Şehir kartı: Konya'ya ilk varış
+  await page.evaluate(() => {
+    const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
+    const w = JSON.parse(localStorage.getItem(k)!);
+    w.firmalar.find((f: any) => f.insan).ziyaret.push("42");
+    localStorage.setItem(k, JSON.stringify(w));
+  });
+  await page.reload();
+  const kart = page.getByRole("dialog", { name: "Konya şehir kartı" });
+  await expect(kart).toBeVisible();
+  await expect(kart).toContainText("Mevlânâ");
+  await kart.screenshot({ path: "e2e/sonuc-sehir-karti.png" });
+  await kart.getByRole("button", { name: "Albüme ekle" }).click();
+  await expect(kart).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("dialog", { name: "Konya şehir kartı" })).toHaveCount(0);
+
+  // Menü: albüm ve kimlik
+  await page.getByRole("button", { name: "Menü" }).click();
+  await page.getByRole("tab", { name: /Albüm/ }).click();
+  await expect(page.getByRole("button", { name: "Konya kartı" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Sofya kartı (kapalı)" })).toBeDisabled();
+  await page.getByRole("tab", { name: "Firma kimliği" }).click();
+  await page.getByRole("button", { name: "Renk #dc2626" }).click();
+  await page.getByRole("button", { name: "Şekil yildiz" }).click();
+  await page.getByPlaceholder("Örnek: Yolunuz açık olsun").fill("Hep ileri");
+  await page.getByRole("button", { name: "Sloganı kaydet" }).click();
+  await expect(page.locator(".kimlik-onizleme")).toContainText("Hep ileri");
+  await expect(page.locator(".kimlik-onizleme path")).toHaveAttribute("fill", "#dc2626");
+  await page.screenshot({ path: "e2e/sonuc-kimlik.png" });
+  await page.getByRole("tab", { name: "Ses" }).click();
+  await expect(page.getByRole("button", { name: /Anonsu dene/ })).toBeVisible();
+  expect(hatalar).toEqual([]);
+});

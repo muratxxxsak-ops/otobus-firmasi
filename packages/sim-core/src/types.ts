@@ -55,6 +55,8 @@ export interface Company {
   borc: number;
   /** Kasa eksiye düştüğü dakika (1 gün süre tanınır). */
   eksiDk?: number;
+  /** Renk, şerit, logo ve slogan (sadece görünüş). */
+  kimlik: import("./kimlik.js").FirmaKimligi;
   /** Uluslararası sefer izni alınan ülkeler. */
   izinler: string[];
   /** Sınırda hatasız kontrol edilen kimlik sayısı. */
@@ -314,7 +316,7 @@ export interface CityEvent {
 }
 
 export interface World {
-  surum: 7;
+  surum: 8;
   tohum: number;
   rng: RngState;
   dakika: number;

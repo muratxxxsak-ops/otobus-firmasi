@@ -7,6 +7,11 @@
   import { baglan, baglantiHatasi, bekleyenIs, bekleyenIsYaz, kodDuzelt, odaBilgisi, odaBilgisiYaz, yeniKod, yerelMod, type BekleyenIs } from "./cok/baglanti";
   import { onMount } from "svelte";
   import MapView from "./MapView.svelte";
+  import OtogarSahnesi from "./OtogarSahnesi.svelte";
+  import Logo from "./Logo.svelte";
+  import { anons, ayarOku, ayarYaz, saatMetni, ses, sesiAc, type Ayarlar } from "./ses";
+  import { SEHIR_KARTLARI } from "@otobus/data";
+  import { DESENLER, FIRMA_RENKLERI, LOGO_SEKILLERI, SERIT_RENKLERI, firmaBasHarfleri } from "@otobus/sim-core";
   import { kaydet, sil, yukle } from "./save";
   import { SURUM } from "./surum";
 
@@ -42,6 +47,14 @@
   let tekrarBekleme = $state(60);
   let acenteSehir = $state("");
   let sinirRed: number[] = $state([]);
+  // Aşama 11: otogar sahnesi, takip, şehir kartları, kimlik, sesler
+  let otogarSehir = $state("");
+  let takipSefer = $state("");
+  let ayarlar: Ayarlar = $state(ayarOku());
+  let acikSehirKarti = $state("");
+  let yeniKartMi = $state(false);
+  let sloganTaslak = $state("");
+  let altMenu: "genel" | "kimlik" | "album" | "ses" = $state("genel");
   let sonKomutId = "";
   let izinUlke = $state("");
   let acikHisse = $state("");
@@ -123,7 +136,13 @@
   let fsMod: FsMod | null = $state.raw(null);
   let girisli: { uid: string; ad: string } | null = $state(null);
   onMount(() => {
-    if (yerelMod()) return;
+    window.addEventListener("pointerdown", sesiAc, { passive: true });
+  });
+  // Tek başına oynanan kayıtta Google girişi gerekmez; sadece başlangıç ekranında hazırlanır
+  let fsHazirlaniyor = false;
+  $effect(() => {
+    if (world || fsHazirlaniyor || yerelMod()) return;
+    fsHazirlaniyor = true;
     import("./cok/firestore").then(async (m) => {
       fsMod = m;
       await m.girisHazirla();
@@ -253,6 +272,7 @@
     if (!world) return false;
     if (oda) { oda.gonder(c); mesaj = ""; return true; }
     const r = applyCommand(world, c);
+    if (r.ok) ses.tik();
     sonKomutId = r.ok ? (r.id ?? "") : "";
     mesaj = r.ok ? (r.id === "bekliyor" ? "Otobüs yolda: çalışan otobüs şehre varınca binecek, sefer iptal olmaz." : "") : r.hata;
     mesajTuru = r.ok ? "bilgi" : "hata";
@@ -313,6 +333,55 @@
   const kartlarim = $derived.by(() => { surum; return (world?.kartlar ?? []).filter((k) => k.firmaId === benimId).map((k) => ({ ...k })); });
   const hatlarim = $derived.by(() => { surum; return (ben?.hatlar ?? []).filter((h) => h.aktif).map((h) => ({ ...h })); });
   const seciliHostesVar = $derived.by(() => { surum; return !!world?.otobusler.find((b) => b.id === seciliOtobus)?.hostesId; });
+
+  function takipEt(id: string) {
+    takipSefer = id; otogarSehir = "";
+    const t = world?.seferler.find((x) => x.id === id);
+    const f = world?.firmalar.find((x) => x.id === t?.firmaId);
+    if (t && f && world) anons(`Değerli yolcularımız, ${f.ad} firmasının ${world.sehirler[t.duraklar[t.duraklar.length - 1]!]?.ad} seferine hoş geldiniz. Kemerlerinizi takmayı unutmayınız. İyi yolculuklar dileriz.`);
+  }
+  // Takip edilen otobüste mola ve varış anonsu
+  let takipOlay = 0, takipSegment = 0;
+  $effect(() => {
+    surum;
+    const t = takipSefer ? world?.seferler.find((x) => x.id === takipSefer) : undefined;
+    if (!t || !world) { takipOlay = -1; return; }
+    if (takipOlay < 0) { takipOlay = t.olaylar.length; takipSegment = t.segment; return; }
+    for (const o of t.olaylar.slice(takipOlay)) if (o.tur === "mola") anons("Sayın yolcularımız, otobüsümüz kısa bir mola verecektir. Lütfen mola süresine dikkat ediniz.");
+    takipOlay = t.olaylar.length;
+    if (t.segment !== takipSegment) {
+      takipSegment = t.segment;
+      const c = world.sehirler[t.duraklar[t.segment]!];
+      if (c) anons(`${c.ad} otogarına vardık. ${t.segment >= t.duraklar.length - 1 ? "Yolculuğumuz sona erdi, bizi tercih ettiğiniz için teşekkür ederiz." : "İnecek yolcularımız lütfen eşyalarını unutmasın."}`);
+    }
+  });
+  // Şehir kartları: bir şehre ilk sefer ulaşınca kartı açılır
+  const GORULDU = "otobus-kartlar-goruldu";
+  function gorulenler(): string[] { try { return JSON.parse(localStorage.getItem(GORULDU) ?? "null") ?? []; } catch { return []; } }
+  $effect(() => {
+    surum;
+    if (!ben || acikSehirKarti) return;
+    if (localStorage.getItem(GORULDU) === null) { localStorage.setItem(GORULDU, JSON.stringify(ben.ziyaret)); return; }
+    const g = gorulenler();
+    const yeni = ben.ziyaret.find((id) => !g.includes(id) && SEHIR_KARTLARI[id]);
+    if (yeni) { acikSehirKarti = yeni; yeniKartMi = true; ses.gorev(); }
+  });
+  function kartiKapat() {
+    const g = gorulenler();
+    if (!g.includes(acikSehirKarti)) localStorage.setItem(GORULDU, JSON.stringify([...g, acikSehirKarti]));
+    acikSehirKarti = ""; yeniKartMi = false;
+  }
+  // Arayüz sesleri: karar kartı, para, görev
+  let sesSay = { kart: 0, biten: -1, gorev: 0 };
+  $effect(() => {
+    surum;
+    const biten = seferlerim.filter((t) => t.durum === "tamamlandi").length;
+    if (kartlarim.length > sesSay.kart) ses.uyari();
+    if (sesSay.biten >= 0 && biten > sesSay.biten) ses.para();
+    if (toplanacak > sesSay.gorev) ses.gorev();
+    sesSay = { kart: kartlarim.length, biten, gorev: toplanacak };
+  });
+  function ayarDegis(a: Partial<Ayarlar>) { ayarlar = { ...ayarlar, ...a }; ayarYaz(ayarlar); }
 
   function kalkisDakikasi(): number {
     if (!world) return 0;
@@ -412,7 +481,7 @@
   </main>
 {:else}
   <header>
-    <div class="firma"><strong>{ben?.ad}</strong><span><span class="puan" title="Firma puanı">★{(ben?.puan ?? 3).toFixed(1)}</span> <span class="kasa">{tl(ben?.kasa ?? 0)}</span></span></div>
+    <div class="firma"><strong>{#if ben?.kimlik}<Logo kimlik={ben.kimlik} harfler={firmaBasHarfleri(ben)} boy={22} />{/if} {ben?.ad}</strong><span><span class="puan" title="Firma puanı">★{(ben?.puan ?? 3).toFixed(1)}</span> <span class="kasa">{tl(ben?.kasa ?? 0)}</span></span></div>
     <div class="zaman">{(surum, formatZaman(world.dakika).replace("Gün ", "G").replace(", ", " "))}</div>
     <div class="hizlar">
       {#each [0, 1, 2, 4] as h}
@@ -442,7 +511,23 @@
   {/if}
 
   <section class="harita">
-    <MapView {world} firmaId={benimId} secili={sekme === "sefer" ? duraklar : []} onSehir={sehreDokun} />
+    <MapView {world} firmaId={benimId} secili={sekme === "sefer" ? duraklar : []} onSehir={sehreDokun} onOtogar={(id) => (otogarSehir = id)} takip={takipSefer} onTakipBitti={() => (takipSefer = "")} />
+    {#if otogarSehir && world.sehirler[otogarSehir]}
+      <OtogarSahnesi {world} sehirId={otogarSehir} firmaId={benimId} {surum} onKapat={() => (otogarSehir = "")} />
+    {/if}
+    {#if acikSehirKarti && SEHIR_KARTLARI[acikSehirKarti]}
+      {@const sk = SEHIR_KARTLARI[acikSehirKarti]!}
+      {@const sc = world.sehirler[acikSehirKarti]}
+      <div class="sehir-karti" role="dialog" aria-label={`${sc?.ad} şehir kartı`}>
+        {#if yeniKartMi}<small class="yeni">Yeni şehir kartı açıldı!</small>{/if}
+        <strong><span class="simge">{sk.simge}</span> {sc?.ad}{sc?.yurtDisi ? ` · ${sc.ulke}` : ""}</strong>
+        <p>{sk.tanitim}</p>
+        <p><b>Mutlaka tadın:</b> {sk.yemek.join(", ")}</p>
+        <p><b>Görülecek yerler:</b> {sk.yer.join(", ")}</p>
+        <p><b>Biliyor muydunuz?</b> {sk.bilgi}</p>
+        <button class="primary" onclick={kartiKapat}>Albüme ekle</button>
+      </div>
+    {/if}
     {#each kartlarim.slice(0, 1) as k (k.id)}
       <div class="olay-karti" role="dialog" aria-label={k.baslik}>
         <strong>{k.baslik}</strong>
@@ -583,6 +668,7 @@
           {#each t.olaylar.slice(-3) as o}<span class="ipucu">• {o.metin}</span>{/each}
           {#if t.memnuniyet}<span>Yolcu memnuniyeti: <span class="puan">{yildiz(t.memnuniyet)}</span> {t.memnuniyet.toFixed(1)}</span>{/if}
           {#if t.durum === "satista" && !t.hatId}<button onclick={() => komut({ tip: "seferIptal", firmaId: benimId, seferId: t.id })}>İptal et (biletler iade)</button>{/if}
+          {#if t.durum === "yolda"}<button onclick={() => takipEt(t.id)}>🎥 Haritada takip et</button>{/if}
         </div>
       {/snippet}
       {@render alt([["aktif", "Açık seferler"], ["gecmis", "Biten seferler"]], altSeferler, (v) => (altSeferler = v))}
@@ -869,6 +955,51 @@
       <p class="ipucu">Görev ödülleri bir günde bilet gelirinin %15'ini geçemez; ödül ana gelirin önüne geçmesin diye.</p>
 
     {:else if sekme === "menu"}
+      {@render alt([["genel", "Genel"], ["kimlik", "Firma kimliği"], ["album", `Albüm (${ben?.ziyaret.filter((id) => SEHIR_KARTLARI[id]).length ?? 0}/102)`], ["ses", "Ses"]], altMenu, (v) => { altMenu = v; if (v === "kimlik") sloganTaslak = ben?.kimlik.slogan ?? ""; })}
+      {#if altMenu === "kimlik" && ben}
+        <div class="kart kimlik-onizleme">
+          <Logo kimlik={ben.kimlik} harfler={firmaBasHarfleri(ben)} boy={64} />
+          <span><strong>{ben.ad}</strong>{#if ben.kimlik.slogan}<br /><i>"{ben.kimlik.slogan}"</i>{/if}</span>
+        </div>
+        <p class="ipucu">Kimlik sadece görünüştür. Haritada ve otogarda otobüslerin bu renkle görünür.</p>
+        <label>Ana renk</label>
+        <div class="renkler" role="group" aria-label="Ana renk">{#each FIRMA_RENKLERI as r}<button class="renk" class:secili={ben.kimlik.renk === r} style={`background:${r}`} aria-label={`Renk ${r}`} onclick={() => komut({ tip: "firmaKimlik", firmaId: benimId, kimlik: { renk: r } })}></button>{/each}</div>
+        <label>Şerit rengi</label>
+        <div class="renkler" role="group" aria-label="Şerit rengi">{#each SERIT_RENKLERI as r}<button class="renk" class:secili={ben.kimlik.serit === r} style={`background:${r}`} aria-label={`Şerit ${r}`} onclick={() => komut({ tip: "firmaKimlik", firmaId: benimId, kimlik: { serit: r } })}></button>{/each}</div>
+        <label>Logo şekli</label>
+        <div class="renkler" role="group" aria-label="Logo şekli">{#each LOGO_SEKILLERI as k}<button class="sekil" class:secili={ben.kimlik.sekil === k} aria-label={`Şekil ${k}`} onclick={() => komut({ tip: "firmaKimlik", firmaId: benimId, kimlik: { sekil: k } })}><Logo kimlik={{ ...ben.kimlik, sekil: k }} harfler={firmaBasHarfleri(ben)} boy={34} /></button>{/each}</div>
+        <label>Otobüs deseni
+          <select value={ben.kimlik.desen} onchange={(e) => komut({ tip: "firmaKimlik", firmaId: benimId, kimlik: { desen: (e.currentTarget as HTMLSelectElement).value as (typeof DESENLER)[number] } })}>
+            {#each DESENLER as d}<option value={d}>{({ duz: "Düz", serit: "Tek şerit", cift: "Çift şerit", dalga: "Dalga" })[d]}</option>{/each}
+          </select>
+        </label>
+        <label>Slogan <input maxlength="40" placeholder="Örnek: Yolunuz açık olsun" bind:value={sloganTaslak} /></label>
+        <button onclick={() => komut({ tip: "firmaKimlik", firmaId: benimId, kimlik: { slogan: sloganTaslak } })}>Sloganı kaydet</button>
+      {:else if altMenu === "album"}
+        <p class="ipucu">Bir şehre ilk seferin ulaşınca o şehrin kartı açılır. Kartlara dokunup tekrar okuyabilirsin.</p>
+        <div class="album">
+          {#each Object.values(world.sehirler).sort((a, b) => Number(a.yurtDisi) - Number(b.yurtDisi) || a.ad.localeCompare(b.ad, "tr")) as c (c.id)}
+            {@const acik = ben?.ziyaret.includes(c.id)}
+            <button class="album-kart" class:kapali={!acik} disabled={!acik} aria-label={`${c.ad} kartı${acik ? "" : " (kapalı)"}`} onclick={() => { acikSehirKarti = c.id; yeniKartMi = false; }}>
+              <span class="simge">{acik ? SEHIR_KARTLARI[c.id]?.simge : "❔"}</span><span>{c.ad}</span>
+            </button>
+          {/each}
+        </div>
+      {:else if altMenu === "ses"}
+        <div class="kart">
+          {#each [["genel", "Bütün sesler"], ["motor", "Motor sesleri"], ["ortam", "Ortam (otogar kalabalığı, korna)"], ["anons", "Anonslar"]] as [k, ad]}
+            <label class="satir"><input type="checkbox" checked={ayarlar[k as "genel"]} onchange={(e) => ayarDegis({ [k]: (e.currentTarget as HTMLInputElement).checked })} /> {ad}</label>
+          {/each}
+          <label>Animasyon
+            <select value={ayarlar.animasyon} onchange={(e) => ayarDegis({ animasyon: (e.currentTarget as HTMLSelectElement).value as Ayarlar["animasyon"] })}>
+              <option value="hep">Her zaman</option><option value="takip">Sadece takip edilen</option><option value="kapali">Kapalı</option>
+            </select>
+          </label>
+          <label class="satir"><input type="checkbox" checked={ayarlar.pil} onchange={(e) => ayarDegis({ pil: (e.currentTarget as HTMLInputElement).checked })} /> Pil tasarrufu (daha az kare)</label>
+          <button onclick={() => { sesiAc(); anons(`Sayın yolcularımız, ${ben?.ad ?? "firmamızın"} saat ${saatMetni(world!.dakika + 60)} seferi 3 numaralı perondan kalkmak üzeredir.`); }}>🔊 Anonsu dene</button>
+        </div>
+        <p class="ipucu">Sesler telefonda üretilir, anonslar telefonun Türkçe sesli okumasıyla yapılır. iPhone sessiz moddaysa ses çıkmaz.</p>
+      {:else}
       <h3>Menü</h3>
       <p class="surum">Sürüm: {SURUM}</p>
       {#if oda}
@@ -883,6 +1014,7 @@
       <p>Oyun her dakika telefona kaydediliyor. Oyunu bitirip baştan başlamak istersen aşağıdaki düğmeyi kullan.</p>
       <button class:tehlike={confirmYeni} onclick={yeniOyun}>{confirmYeni ? "Emin misin? Firma ve kayıt silinecek. Silmek için tekrar dokun" : "Oyunu sonlandır ve sil"}</button>
       {#if confirmYeni}<button onclick={() => (confirmYeni = false)}>Vazgeç</button>{/if}
+      {/if}
       {/if}
     {/if}
   </section>
@@ -949,6 +1081,20 @@
   .benim { color: #fbbf24; font-weight: 600; }
   .plan { display: flex; flex-direction: column; gap: 2px; background: #1e293b; border-radius: 10px; padding: 8px 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
   .plan strong { margin-top: 4px; color: #fbbf24; }
+  .sehir-karti { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 7; background: #fffbeb; color: #1c1917; border: 3px solid #d97706; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 4px; max-height: 90%; overflow-y: auto; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+  .sehir-karti p { margin: 2px 0; font-size: 14px; }
+  .sehir-karti strong { font-size: 18px; }
+  .sehir-karti .simge { font-size: 28px; }
+  .sehir-karti .yeni { color: #b45309; font-weight: 700; }
+  .album { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .album-kart { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; font-size: 12px; }
+  .album-kart .simge { font-size: 24px; }
+  .album-kart.kapali { opacity: .35; filter: grayscale(1); }
+  .renkler { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  .renk { width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 2px solid #374151; }
+  .renk.secili, .sekil.secili { outline: 3px solid #fbbf24; outline-offset: 2px; }
+  .sekil { padding: 2px; background: transparent; }
+  .kimlik-onizleme { flex-direction: row; align-items: center; gap: 12px; }
   .olay-karti { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 5; background: #111827; border: 2px solid #f59e0b; border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
   .olay-karti button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; }
   .olay-karti button small { opacity: .8; }

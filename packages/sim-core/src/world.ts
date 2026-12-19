@@ -1,4 +1,5 @@
 import { balance, busType, eklenti, loadAllCities, type BusTypeId, type City, type EklentiId, type FuelType, type IkramId, type TripKind } from "@otobus/data";
+import { kimlikHatasi, varsayilanKimlik, type FirmaKimligi } from "./kimlik.js";
 import { bayram, gun, haftaSonuMu } from "./calendar.js";
 import { gunlukHavuz, paylar, satisOrani, takvimCarpani, type Offer } from "./demand.js";
 import { roadKm } from "./geo.js";
@@ -54,7 +55,7 @@ export function createWorld(tohum: number, sehirler: City[] = loadAllCities()): 
 }
 
 /** Eski sürüm kayıtlarını yeni sürüme taşır (eksik alanlar varsayılanla doldurulur). */
-export const KAYIT_SURUMU = 7;
+export const KAYIT_SURUMU = 8;
 
 export function kayitGoc(w: World): World {
   const v = w as unknown as { surum: number };
@@ -100,6 +101,8 @@ export function kayitGoc(w: World): World {
   }
   // v7: yurt dışı izinleri
   for (const f of w.firmalar) f.izinler ??= [];
+  // v8: firma kimliği
+  w.firmalar.forEach((f, i) => { f.kimlik ??= varsayilanKimlik(w, i); });
   for (const f of w.firmalar) if (!f.hisse.fiyat) { f.hisse.fiyat = hisseFiyatiHesapla(w, f); f.hisse.gecmis = [f.hisse.fiyat]; }
   w.surum = KAYIT_SURUMU as World["surum"];
   return w;
@@ -154,6 +157,7 @@ export function sehir(w: World, id: string): City {
 
 export type Command =
   | { tip: "firmaKur"; ad: string; insan: boolean; ilkSube: string; /** Çok oyunculuda firmanın sahibi olan oyuncu. */ sahip?: string }
+  | { tip: "firmaKimlik"; firmaId: string; kimlik: Partial<FirmaKimligi> }
   | { tip: "otobusAl"; firmaId: string; otobusTipi: BusTypeId; yakit: FuelType; ikinciEl: boolean; sehirId: string }
   | { tip: "subeAc"; firmaId: string; sehirId: string }
   | {
@@ -280,6 +284,7 @@ export function applyCommand(w: World, cmd: Command): Result {
         netGecmis: [],
         borc: 0,
         izinler: [],
+        kimlik: varsayilanKimlik(w, w.firmalar.length),
       };
       f.hisse = yeniHisse(f);
       if (cmd.sahip) {
@@ -563,6 +568,15 @@ export function applyCommand(w: World, cmd: Command): Result {
       if (!f) return hata("Firma bulunamadı");
       if (!(cmd.sigorta in balance.sigorta)) return hata("Bilinmeyen sigorta");
       f.sigorta = cmd.sigorta;
+      return { ok: true };
+    }
+    case "firmaKimlik": {
+      const f = firma(w, cmd.firmaId);
+      if (!f) return hata("Firma bulunamadı");
+      const h = kimlikHatasi(cmd.kimlik);
+      if (h) return hata(h);
+      const k = cmd.kimlik;
+      f.kimlik = { renk: k.renk ?? f.kimlik.renk, serit: k.serit ?? f.kimlik.serit, sekil: k.sekil ?? f.kimlik.sekil, desen: k.desen ?? f.kimlik.desen, slogan: (k.slogan ?? f.kimlik.slogan).trim() };
       return { ok: true };
     }
     case "izinAl": {

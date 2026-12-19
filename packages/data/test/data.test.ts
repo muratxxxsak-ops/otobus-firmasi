@@ -86,3 +86,21 @@ describe("denge ayarları", () => {
     expect(balance.baslangic.para / ikinciEl).toBeGreaterThanOrEqual(2.9);
   });
 });
+
+describe("şehir kartları", async () => {
+  const { SEHIR_KARTLARI } = await import("../src/index.js");
+  it("102 şehrin her birinin eksiksiz kartı var", () => {
+    const sehirler = loadAllCities();
+    expect(sehirler).toHaveLength(102);
+    for (const c of sehirler) {
+      const k = SEHIR_KARTLARI[c.id];
+      expect(k, c.ad).toBeDefined();
+      expect(k!.tanitim.length, c.ad).toBeGreaterThan(20);
+      expect(k!.yemek.length, c.ad).toBeGreaterThanOrEqual(2);
+      expect(k!.yer.length, c.ad).toBeGreaterThanOrEqual(2);
+      expect(k!.bilgi.length, c.ad).toBeGreaterThan(15);
+      expect(k!.simge.length, c.ad).toBeGreaterThan(0);
+    }
+    expect(Object.keys(SEHIR_KARTLARI)).toHaveLength(102);
+  });
+});
