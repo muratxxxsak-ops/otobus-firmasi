@@ -13,7 +13,7 @@
   let world: World | null = $state.raw(yukle());
   let surum = $state(0); // her adımda artar; arayüz bu sayede yenilenir
   let hiz = $state(1);
-  let sekme: "sefer" | "filo" | "sube" | "seferler" | "kasa" = $state("sefer");
+  let sekme: "sefer" | "filo" | "sube" | "seferler" | "kasa" | "menu" = $state("sefer");
   let mesaj = $state("");
   let mesajTuru: "hata" | "bilgi" = $state("hata");
 
@@ -61,7 +61,7 @@
 
   function yeniOyun() {
     if (!confirmYeni) { confirmYeni = true; return; }
-    sil(); world = null; confirmYeni = false;
+    sil(); world = null; confirmYeni = false; sekme = "sefer"; duraklar = []; seciliOtobus = ""; mesaj = ""; hiz = 1;
   }
   let confirmYeni = $state(false);
 
@@ -152,6 +152,7 @@
       {#each [0, 1, 2, 4] as h}
         <button class:aktif={hiz === h} onclick={() => (hiz = h)}>{h === 0 ? "❚❚" : `${h}x`}</button>
       {/each}
+      <button aria-label="Menü" class:aktif={sekme === "menu"} onclick={() => { sekme = sekme === "menu" ? "sefer" : "menu"; confirmYeni = false; }}>☰</button>
     </div>
   </header>
 
@@ -234,7 +235,12 @@
     {:else if sekme === "kasa"}
       {#each Object.entries(ben?.ledger.toplam ?? {}) as [k, v]}<div class="satir"><span>{k}</span><span>{tl(v ?? 0)}</span></div>{/each}
       <p>Taşınan yolcu: {ben?.tasinanYolcu}</p>
-      <button onclick={yeniOyun}>{confirmYeni ? "Emin misin? Kayıt silinecek, tekrar dokun" : "Yeni oyun"}</button>
+
+    {:else if sekme === "menu"}
+      <h3>Menü</h3>
+      <p>Oyun her dakika telefona kaydediliyor. Oyunu bitirip baştan başlamak istersen aşağıdaki düğmeyi kullan.</p>
+      <button class:tehlike={confirmYeni} onclick={yeniOyun}>{confirmYeni ? "Emin misin? Firma ve kayıt silinecek. Silmek için tekrar dokun" : "Oyunu sonlandır ve sil"}</button>
+      {#if confirmYeni}<button onclick={() => (confirmYeni = false)}>Vazgeç</button>{/if}
     {/if}
   </section>
 {/if}
@@ -256,6 +262,7 @@
   .kart { display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 10px; background: #1e293b; font-size: 14px; }
   .hata { color: #fca5a5; margin: 0; }
   .bilgi { color: #86efac; margin: 0; }
+  .tehlike { background: #b91c1c; border-color: #b91c1c; color: #fff; }
   .duraklar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0; }
   p { margin: 0; }
 </style>

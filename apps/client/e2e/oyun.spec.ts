@@ -1,4 +1,5 @@
 import { expect, test, devices } from "@playwright/test";
+import { fitView, project, zoomAt } from "../src/geo-view";
 
 test.use({ ...devices["iPhone 13"], browserName: "chromium", launchOptions: { executablePath: "/usr/bin/google-chrome" } });
 
@@ -25,14 +26,22 @@ test("firma kur, otobüs al, sefer aç, sefer tamamlanınca para gelsin", async 
   // Sefer: İstanbul → Ankara (seçimi uygulamanın kendi fonksiyonuyla değil, haritaya dokunarak)
   await page.getByRole("button", { name: "Sefer aç" }).click();
   const box = (await page.locator("canvas").boundingBox())!;
-  const nokta = (lat: number, lon: number) => {
-    const kx = Math.cos((40 * Math.PI) / 180);
-    const olcek = Math.min(box.width / (34 * kx), box.height / 12) * 0.98;
-    return { x: box.width / 2 + (lon - 35) * kx * olcek, y: box.height / 2 - (lat - 40.5) * olcek };
-  };
+  const ilk = fitView(box.width, box.height);
+  const nokta = (lat: number, lon: number) => { const [x, y] = project(ilk, lat, lon); return { x, y }; };
   await page.locator("canvas").click({ position: nokta(41.01, 28.98) });
   await page.locator("canvas").click({ position: nokta(39.93, 32.86) });
   await expect(page.locator(".duraklar")).toContainText("İstanbul → Ankara");
+
+  // Yakınlaştır düğmesi: yakınlaşmış haritada şehre dokunmak yine doğru şehri seçer
+  await page.getByRole("button", { name: "Yakınlaştır" }).click();
+  const yakin = zoomAt(ilk, box.width / 2, box.height / 2, 1.6, ilk.olcek);
+  const [kx, ky] = project(yakin, 39.93, 32.86);
+  await page.locator("canvas").click({ position: { x: kx, y: ky } });
+  await expect(page.locator(".duraklar")).toContainText("İstanbul");
+  await expect(page.locator(".duraklar")).not.toContainText("Ankara");
+  await page.locator("canvas").click({ position: { x: kx, y: ky } });
+  await expect(page.locator(".duraklar")).toContainText("İstanbul → Ankara");
+  await page.getByRole("button", { name: "Türkiye'ye dön" }).click();
   await page.locator("label", { hasText: "Otobüs" }).locator("select").selectOption({ index: 1 });
   await expect(page.getByText(/Gişe tahmini: \d+-\d+ yolcu/)).toBeVisible();
   await page.getByRole("button", { name: "Seferi aç" }).click();
@@ -51,4 +60,43 @@ test("firma kur, otobüs al, sefer aç, sefer tamamlanınca para gelsin", async 
   await page.reload();
   await expect(page.getByText("Test Turizm")).toBeVisible();
   expect(hatalar).toEqual([]);
+});
+
+test("iki parmakla yakınlaştırma ve tek parmakla kaydırma çalışır", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  const once = await page.locator("canvas").screenshot();
+  // İki parmak açılarak yakınlaştırma (pointer olaylarıyla)
+  await page.locator("canvas").evaluate((c) => {
+    const r = c.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const ev = (type: string, id: number, x: number, y: number) =>
+      c.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: x, clientY: y, bubbles: true, pointerType: "touch", isPrimary: id === 1 }));
+    ev("pointerdown", 1, cx - 20, cy); ev("pointerdown", 2, cx + 20, cy);
+    for (let i = 1; i <= 10; i++) { ev("pointermove", 1, cx - 20 - i * 10, cy); ev("pointermove", 2, cx + 20 + i * 10, cy); }
+    ev("pointerup", 1, cx - 120, cy); ev("pointerup", 2, cx + 120, cy);
+  });
+  await page.waitForTimeout(200);
+  await page.locator("canvas").screenshot({ path: "e2e/sonuc-yakin.png" });
+  const sonra = await page.locator("canvas").screenshot();
+  expect(Buffer.compare(once, sonra)).not.toBe(0);
+  // Yakınlaştırma sonrası parmak kaldırılınca şehir seçilmemiş olmalı
+  await expect(page.locator(".duraklar")).toHaveCount(0);
+});
+
+test("menüden oyun sonlandırılıp silinir, yeni oyun başlar", async ({ page }) => {
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Eski Turizm");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await expect(page.getByText("Eski Turizm")).toBeVisible();
+  await page.getByRole("button", { name: "Menü" }).click();
+  await page.getByRole("button", { name: "Oyunu sonlandır ve sil" }).click();
+  // Tek dokunuş silmez, onay ister
+  await page.getByRole("button", { name: "Vazgeç" }).click();
+  await expect(page.getByText("Eski Turizm")).toBeVisible();
+  await page.getByRole("button", { name: "Oyunu sonlandır ve sil" }).click();
+  await page.getByRole("button", { name: /Emin misin/ }).click();
+  await expect(page.getByRole("button", { name: "Oyuna başla" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Oyuna başla" })).toBeVisible();
 });
