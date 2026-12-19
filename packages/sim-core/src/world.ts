@@ -9,6 +9,7 @@ import type { Bus, Company, Hat, PriceRule, SpeedRule, Trip, World } from "./typ
 import {
   adaylariTamamla, ekonomiAdimi, haberEkle, ikramMaliyeti, konforPuani, personelBul, personeliBirak, puanIsle, yeniPersonel,
 } from "./ekonomi.js";
+import { botAdimi, personelTransferi } from "./bot.js";
 import { dakikaOlayi, havaEtkisi, havaUret, kartUygula, kartZamanAsimi, molaKontrol, olayBaslat, sigortaPrimi, surusBaglami } from "./olaylar.js";
 
 export const HIZ: Record<SpeedRule, { hiz: number; yakit: number }> = {
@@ -137,6 +138,7 @@ export type Command =
     donusBeklemeDk: number; tekrarBeklemeDk: number;
   }
   | { tip: "hatKapat"; firmaId: string; hatId: string }
+  | { tip: "personelZam"; firmaId: string; personelId: string }
   | { tip: "seferIptal"; firmaId: string; seferId: string }
   | { tip: "fiyatKuraliEkle"; firmaId: string; kural: Omit<PriceRule, "id" | "eklenmeSirasi"> }
   | { tip: "fiyatKuraliSil"; firmaId: string; kuralId: string }
@@ -454,6 +456,17 @@ export function applyCommand(w: World, cmd: Command): Result {
       hataBagla(w, h, r.id!, r.donusId!);
       return { ok: true, id: h.id, donusId: r.donusId };
     }
+    case "personelZam": {
+      const f = firma(w, cmd.firmaId);
+      const p = personelBul(w, cmd.personelId);
+      if (!f || !p || p.firmaId !== f.id) return hata("Çalışan bulunamadı");
+      // %15 zam: moral +25. Maaş en fazla yıldızın taban maaşının 2 katı olabilir.
+      const tavan = balance.personel.maas[p.rol][p.yildiz]! * 2;
+      if (p.maas >= tavan) return hata("Maaşı zaten en üst seviyede");
+      p.maas = Math.min(tavan, Math.round(p.maas * 1.15));
+      p.moral = Math.min(100, p.moral + 25);
+      return { ok: true };
+    }
     case "hatKapat": {
       const f = firma(w, cmd.firmaId);
       const h = f?.hatlar.find((x) => x.id === cmd.hatId);
@@ -733,7 +746,11 @@ export function step(w: World): void {
   if (w.dakika % 1440 === 0) {
     havaUret(w);
     sigortaPrimi(w);
+    personelTransferi(w);
+    // 3 günden eski biten seferler arşivden düşer (listeler ve hesaplar hızlı kalsın)
+    w.seferler = w.seferler.filter((t) => (t.durum !== "tamamlandi" && t.durum !== "iptal") || (t.varisDk ?? t.kalkisDk) > w.dakika - 3 * 1440);
   }
+  botAdimi(w);
   kartZamanAsimi(w);
   for (const b of w.otobusler) {
     if (b.bakimBitisDk !== undefined && w.dakika >= b.bakimBitisDk) {

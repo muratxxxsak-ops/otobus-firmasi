@@ -174,7 +174,8 @@ export function memnuniyet(w: World, t: Trip, b: Bus): MemnuniyetSonucu {
   const sofor = w.personel.find((p) => p.id === t.soforId);
   const hostes = w.personel.find((p) => p.id === t.hostesId);
   const notlar: { etki: number; iyi: string; kotu: string }[] = [];
-  let p = 3;
+  // Sıradan ama sorunsuz bir yolculuk 3 civarı puan alsın diye taban biraz yüksek.
+  let p = 3.3;
   const ekle = (etki: number, iyi: string, kotu: string) => { p += etki; notlar.push({ etki, iyi, kotu }); };
 
   ekle((tip.biletCarpani - 1) * 0.8, `${tip.ad} koltuklar çok rahattı`, "Koltuklar dardı");

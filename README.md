@@ -27,3 +27,4 @@ npm run check   # tip denetimi + bütün testler
 - [x] Aşama 4: ekonomi derinliği (personel, bakım, eklentiler, ikram, yakıt haber bandı, puan ve yorum, gişe tahmini)
 - [x] Aşama 5: yol olayları (radar, polis, kaza ve sigorta, yol kapanması, arıza, hava, mola, yolcu olayları, karar kartları)
 - [x] Ek: gidiş-dönüş sefer, tekrarlı hat, şubesiz şehirde internet ve acente satışı
+- [x] Aşama 6: botlar ve rekabet (28 bota kadar, kolay/orta/zor, fiyat savaşı, personel transferi, sıralama)

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { balance, busType, type BusTypeId, type FuelType, type IkramId } from "@otobus/data";
   import {
-    adaylar, applyCommand, bakimBilgisi, calisanlar, createWorld, durakSaatleri, formatZaman, segmentler, giseTahmini, otobusFiyati, otobusMusaitlik,
+    adaylar, applyCommand, bakimBilgisi, botlariKur, calisanlar, firmaDegeri, createWorld, durakSaatleri, formatZaman, segmentler, giseTahmini, otobusFiyati, otobusMusaitlik,
     step, subeFiyati, type Command, type SpeedRule, type World,
   } from "@otobus/sim-core";
   import MapView from "./MapView.svelte";
@@ -33,6 +33,8 @@
   // Başlangıç ekranı
   let firmaAdi = $state("");
   let ilkSube = $state("42");
+  let botSayisi = $state(5);
+  let botZorluk: "kolay" | "orta" | "zor" = $state("orta");
 
   // Sefer planlama
   let duraklar: string[] = $state([]);
@@ -78,6 +80,7 @@
     const w = createWorld(Math.floor(Math.random() * 2 ** 31));
     const r = applyCommand(w, { tip: "firmaKur", ad: firmaAdi || "Benim Turizm", insan: true, ilkSube });
     if (!r.ok) { mesaj = r.hata; return; }
+    botlariKur(w, botSayisi, botZorluk);
     world = w;
     teslimSehir = ilkSube;
     kaydet(w);
@@ -170,6 +173,14 @@
         {/each}
       </select>
     </label>
+    <div class="satir">
+      <label>Rakip firma sayısı
+        <select bind:value={botSayisi}>{#each [0, 2, 3, 5, 8, 12, 20, 28] as n}<option value={n}>{n === 0 ? "Rakipsiz" : n}</option>{/each}</select>
+      </label>
+      <label>Rakiplerin zorluğu
+        <select bind:value={botZorluk}><option value="kolay">Kolay</option><option value="orta">Orta</option><option value="zor">Zor</option></select>
+      </label>
+    </div>
     <button class="primary" onclick={oyunuKur}>Oyuna başla</button>
     {#if mesaj}<p class="hata">{mesaj}</p>{/if}
   </main>
@@ -355,13 +366,14 @@
       {#each personelim as p (p.id)}
         <div class="kart">
           <strong>{p.ad} · {p.rol === "sofor" ? "Şoför" : "Host/hostes"} <span class="puan">{yildiz(p.yildiz)}</span></strong>
-          <span>Maaş {tl(p.maas)}/gün · moral %{Math.round(p.moral)}{p.moral < 30 ? " · yorgun, istifa edebilir" : ""}</span>
+          <span>Maaş {tl(p.maas)}/gün · moral %{Math.round(p.moral)}{p.moral < 30 ? " · yorgun, istifa edebilir" : p.moral < 50 && p.yildiz >= 4 ? " · rakipler kapmak isteyebilir, zam yap" : ""}</span>
           <div class="satir">
             <select value={p.otobusId ?? ""} onchange={(e) => komut({ tip: "personelAta", firmaId: benimId, personelId: p.id, otobusId: (e.currentTarget as HTMLSelectElement).value || null })}>
               <option value="">Boşta</option>
               {#each otobuslerim as b}<option value={b.id}>{b.id} · {busType(b.tip).ad}</option>{/each}
             </select>
-            <button onclick={() => komut({ tip: "personelCikar", firmaId: benimId, personelId: p.id })}>İşten çıkar</button>
+            <button onclick={() => komut({ tip: "personelZam", firmaId: benimId, personelId: p.id })}>Zam yap</button>
+            <button onclick={() => komut({ tip: "personelCikar", firmaId: benimId, personelId: p.id })}>Çıkar</button>
           </div>
         </div>
       {/each}
@@ -401,6 +413,11 @@
           {#each Object.entries(balance.sigorta) as [k, v]}<option value={k}>{v.ad}: otobüs başı {v.gunlukPrimOtobus} ₺/gün, kazada %{Math.round(v.karsilama * 100)} karşılar</option>{/each}
         </select>
       </label>
+      <h3>Sıralama</h3>
+      {#each (surum, [...world.firmalar].map((f) => ({ ad: f.ad, ben: f.id === benimId, deger: firmaDegeri(world!, f), puan: f.puan, otobus: world!.otobusler.filter((b) => b.firmaId === f.id).length })).sort((a, b) => b.deger - a.deger)) as r, i}
+        <div class="satir" class:benim={r.ben}><span>{i + 1}. {r.ad}</span><span>{tl(r.deger)} · {r.otobus} otobüs · ★{r.puan.toFixed(1)}</span></div>
+      {/each}
+      <p class="ipucu">Firma değeri: kasa + otobüslerin bugünkü değeri + şubeler.</p>
       <h3>Firma puanı <span class="puan">{yildiz(ben?.puan ?? 3)}</span> {(ben?.puan ?? 3).toFixed(2)}</h3>
       <p class="ipucu">Puan yolcunun seni seçmesini etkiler. Konforlu otobüs, ikram, iyi personel ve makul fiyat puanı yükseltir.</p>
       {#each (ben?.yorumlar ?? []).slice(0, 10) as y}
@@ -446,6 +463,7 @@
   .eklenti small { color: #94a3b8; }
   h4 { margin: 6px 0 0; font-size: 14px; }
   .harita { position: relative; }
+  .benim { color: #fbbf24; font-weight: 600; }
   .plan { display: flex; flex-direction: column; gap: 2px; background: #1e293b; border-radius: 10px; padding: 8px 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
   .plan strong { margin-top: 4px; color: #fbbf24; }
   .olay-karti { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 5; background: #111827; border: 2px solid #f59e0b; border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }

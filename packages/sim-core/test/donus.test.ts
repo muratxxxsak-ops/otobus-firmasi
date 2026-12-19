@@ -68,9 +68,9 @@ describe("tekrarlı hat", () => {
     ok(w, { tip: "hatKapat", firmaId, hatId });
     runChecked(w, 1440);
     expect(hatSeferleri().every((t) => t.durum === "tamamlandi" || t.durum === "iptal")).toBe(true);
-    const n = hatSeferleri().length;
+    const onceki = new Set(hatSeferleri().map((t) => t.id));
     runChecked(w, 1440);
-    expect(hatSeferleri().length).toBe(n);
+    expect(hatSeferleri().every((t) => onceki.has(t.id))).toBe(true);
   });
 
   it("aynı otobüs iki tekrarlı hatta olamaz", () => {

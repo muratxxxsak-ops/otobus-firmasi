@@ -16,7 +16,8 @@ test("firma kur, otobüs al, sefer aç, sefer tamamlanınca para gelsin", async 
   page.on("pageerror", (e) => hatalar.push(e.message));
   await page.goto("/");
   await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Test Turizm");
-  await page.locator("select").selectOption("34");
+  await page.locator("select").first().selectOption("34");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
   await page.getByRole("button", { name: "Oyuna başla" }).click();
   await expect(page.getByText("Test Turizm")).toBeVisible();
   await expect(page.locator(".kasa")).toHaveText("300.000 ₺");
@@ -98,7 +99,8 @@ test("menüden oyun sonlandırılıp silinir, yeni oyun başlar", async ({ page 
 test("yoldaki otobüs ve hattı gerçek karayolunu izler", async ({ page }) => {
   await page.goto("/");
   await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Yol Turizm");
-  await page.locator("select").selectOption("34");
+  await page.locator("select").first().selectOption("34");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
   await page.getByRole("button", { name: "Oyuna başla" }).click();
   await page.getByRole("button", { name: "Filo" }).click();
   await page.getByRole("button", { name: "Satın al" }).click();
@@ -150,7 +152,8 @@ test("personel al, hostes ata, eklenti tak, ikramlı sefer aç", async ({ page }
   page.on("pageerror", (e) => hatalar.push(e.message));
   await page.goto("/");
   await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Ekip Turizm");
-  await page.locator("select").selectOption("34");
+  await page.locator("select").first().selectOption("34");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
   await page.getByRole("button", { name: "Oyuna başla" }).click();
   await page.getByRole("button", { name: "Filo" }).click();
   await page.getByRole("button", { name: "Satın al" }).click();
@@ -197,7 +200,8 @@ test("gidiş-dönüş ve tekrarlı hat açılır, olay kartı seçilebilir", asy
   page.on("pageerror", (e) => hatalar.push(e.message));
   await page.goto("/");
   await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Hat Turizm");
-  await page.locator("select").selectOption("34");
+  await page.locator("select").first().selectOption("34");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
   await page.getByRole("button", { name: "Oyuna başla" }).click();
   await page.getByRole("button", { name: "Filo" }).click();
   await page.getByRole("button", { name: "Satın al" }).click();
@@ -233,5 +237,28 @@ test("gidiş-dönüş ve tekrarlı hat açılır, olay kartı seçilebilir", asy
   await page.getByRole("button", { name: /Alternatif yoldan sap/ }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.screenshot({ path: "e2e/sonuc-hat.png" });
+  expect(hatalar).toEqual([]);
+});
+
+test("rakip firmalar sefer açar ve sıralamada görünür", async ({ page }) => {
+  const hatalar: string[] = [];
+  page.on("pageerror", (e) => hatalar.push(e.message));
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Rekabet Turizm");
+  await page.locator("select").first().selectOption("34");
+  await page.getByLabel("Rakip firma sayısı").selectOption("5");
+  await page.getByLabel("Rakiplerin zorluğu").selectOption("zor");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await page.getByRole("button", { name: "4x" }).click();
+  await page.waitForTimeout(12_000);
+  await page.getByRole("button", { name: "Kasa" }).click();
+  await expect(page.locator(".satir.benim")).toContainText("Rekabet Turizm");
+  await expect(page.getByText(/^[1-6]\. /)).toHaveCount(6);
+  const rakipSefer = await page.evaluate(() => {
+    const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
+    const w = JSON.parse(localStorage.getItem(k)!);
+    return w.seferler.filter((t: { firmaId: string }) => w.firmalar.find((f: { id: string; insan: boolean }) => f.id === t.firmaId && !f.insan)).length;
+  });
+  expect(rakipSefer).toBeGreaterThan(0);
   expect(hatalar).toEqual([]);
 });

@@ -30,6 +30,8 @@ export interface Company {
   acenteler: string[];
   /** Sürekli tekrarlanan gidiş-dönüş hatları. */
   hatlar: Hat[];
+  /** Bot firmaysa davranış ayarı. */
+  bot?: { zorluk: "kolay" | "orta" | "zor"; sonKarar: number };
 }
 
 /** Oyuncu kapatana kadar aynı otobüsle sürekli gidip gelen hat. */
