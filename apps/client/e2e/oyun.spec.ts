@@ -262,3 +262,18 @@ test("rakip firmalar sefer açar ve sıralamada görünür", async ({ page }) =>
   expect(rakipSefer).toBeGreaterThan(0);
   expect(hatalar).toEqual([]);
 });
+
+test("görev listesi açılır, günlük görev değiştirilir", async ({ page }) => {
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Görev Turizm");
+  await page.locator("select").first().selectOption("34");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await page.getByRole("button", { name: "Görevler" }).click();
+  await expect(page.getByText("Bugünün görevleri")).toBeVisible();
+  await expect(page.getByText("Başarımlar")).toBeVisible();
+  await expect(page.getByText("İlk seferini tamamla")).toBeVisible();
+  await page.getByRole("button", { name: /Bu görevi değiştir/ }).first().click();
+  await expect(page.getByRole("button", { name: /Bu görevi değiştir/ })).toHaveCount(0);
+  await page.screenshot({ path: "e2e/sonuc-gorev.png" });
+});

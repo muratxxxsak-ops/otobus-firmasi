@@ -5,6 +5,12 @@ export function post(c: Company, dakika: number, kategori: LedgerCategory, tutar
   const t = Math.round(tutar);
   if (t === 0) return 0;
   c.kasa += t;
+  if (c.gunluk) {
+    if (kategori === "bilet") c.gunluk.bilet += t;
+    if (kategori === "ceza") c.gunluk.ceza++;
+    if (kategori === "odul") c.gunluk.odul += t;
+    if (kategori !== "otobus-alim" && kategori !== "sube-acilis" && kategori !== "eklenti") c.gunluk.net += t;
+  }
   c.ledger.toplam[kategori] = (c.ledger.toplam[kategori] ?? 0) + t;
   c.ledger.son.unshift({ dakika, kategori, tutar: t, aciklama });
   if (c.ledger.son.length > 50) c.ledger.son.length = 50;

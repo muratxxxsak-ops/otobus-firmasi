@@ -14,7 +14,7 @@
   let world: World | null = $state.raw(yukle());
   let surum = $state(0); // her adımda artar; arayüz bu sayede yenilenir
   let hiz = $state(1);
-  let sekme: "sefer" | "filo" | "personel" | "sube" | "seferler" | "kasa" | "menu" = $state("sefer");
+  let sekme: "sefer" | "filo" | "personel" | "sube" | "seferler" | "kasa" | "gorev" | "menu" = $state("sefer");
   let acikOtobus = $state("");
   let ikram: IkramId = $state("su");
   let donusTuru: "tek" | "donus" | "hat" = $state("donus");
@@ -63,6 +63,9 @@
   const personelim = $derived.by(() => { surum; return world ? calisanlar(world, benimId).map((p) => ({ ...p })) : []; });
   const ilan = $derived.by(() => { surum; return world ? adaylar(world).map((p) => ({ ...p })).sort((a, b) => b.yildiz - a.yildiz) : []; });
   const haberler = $derived.by(() => { surum; return (world?.haberler ?? []).slice(0, 6).map((h) => ({ ...h })); });
+  const gorevlerim = $derived.by(() => { surum; return (ben?.gorevler ?? []).map((g) => ({ ...g })); });
+  const toplanacak = $derived(gorevlerim.filter((g) => g.durum === "tamam").length);
+  const GOREV_BASLIK: Record<string, string> = { gunluk: "Bugünün görevleri", hat: "Hat görevi", personel: "Personel görevi", basarim: "Başarımlar", koleksiyon: "Koleksiyonlar" };
   const kisi = (id?: string) => (id ? world?.personel.find((p) => p.id === id) : undefined);
   const sehirListesi = $derived(world ? Object.values(world.sehirler).sort((a, b) => a.ad.localeCompare(b.ad, "tr")) : []);
 
@@ -186,12 +189,13 @@
   </main>
 {:else}
   <header>
-    <div><strong>{ben?.ad}</strong> <span class="puan" title="Firma puanı">★ {(ben?.puan ?? 3).toFixed(1)}</span><br /><span class="kasa">{tl(ben?.kasa ?? 0)}</span></div>
-    <div class="zaman">{(surum, formatZaman(world.dakika))}</div>
+    <div class="firma"><strong>{ben?.ad}</strong><span><span class="puan" title="Firma puanı">★{(ben?.puan ?? 3).toFixed(1)}</span> <span class="kasa">{tl(ben?.kasa ?? 0)}</span></span></div>
+    <div class="zaman">{(surum, formatZaman(world.dakika).replace("Gün ", "G").replace(", ", " "))}</div>
     <div class="hizlar">
       {#each [0, 1, 2, 4] as h}
         <button class:aktif={hiz === h} onclick={() => (hiz = h)}>{h === 0 ? "❚❚" : `${h}x`}</button>
       {/each}
+      <button aria-label="Görevler" class="gorev-rozet" class:parla={toplanacak > 0} class:aktif={sekme === "gorev"} onclick={() => (sekme = sekme === "gorev" ? "sefer" : "gorev")}>🎯{toplanacak ? ` ${toplanacak}` : ""}</button>
       <button aria-label="Menü" class:aktif={sekme === "menu"} onclick={() => { sekme = sekme === "menu" ? "sefer" : "menu"; confirmYeni = false; }}>☰</button>
     </div>
   </header>
@@ -424,6 +428,31 @@
         <div class="kart"><span class="puan">{yildiz(y.yildiz)}</span><span>“{y.metin}”</span></div>
       {:else}<p>Henüz yorum yok. İlk seferin varınca yolcular yorum bırakır.</p>{/each}
 
+    {:else if sekme === "gorev"}
+      {#if ben?.unvan}<p class="unvan">🏆 {ben.unvan}</p>{/if}
+      {#if ben?.rozetler.length}<p class="ipucu">Rozetler: {ben.rozetler.join(" · ")}</p>{/if}
+      {#each ["gunluk", "hat", "personel", "basarim", "koleksiyon"] as tur}
+        {@const liste = gorevlerim.filter((g) => g.tur === tur && g.durum !== "bitti" && !(tur !== "gunluk" && g.durum === "toplandi"))}
+        {#if liste.length}
+          <h3>{GOREV_BASLIK[tur]}</h3>
+          {#each liste.sort((a, b) => (b.durum === "tamam" ? 1 : 0) - (a.durum === "tamam" ? 1 : 0)) as g (g.id)}
+            <div class="kart gorev" class:bitti={g.durum === "toplandi"}>
+              <strong>{g.baslik}</strong>
+              <div class="cubuk"><div style="width: {Math.min(100, (g.ilerleme / g.hedef) * 100)}%"></div></div>
+              <span>{Math.min(g.ilerleme, g.hedef)} / {g.hedef}{g.odul ? ` · ödül ${tl(g.odul)}` : ""}{g.ekOdul ? ` · ${g.ekOdul}` : ""}</span>
+              {#if g.durum === "tamam"}
+                <button class="primary" onclick={() => komut({ tip: "gorevTopla", firmaId: benimId, gorevId: g.id })}>Ödülü topla 🎉</button>
+              {:else if g.durum === "toplandi"}
+                <span class="ipucu">Toplandı ✓</span>
+              {:else if g.tur === "gunluk" && !ben?.gorevDegisti}
+                <button onclick={() => komut({ tip: "gorevDegistir", firmaId: benimId, gorevId: g.id })}>Bu görevi değiştir (günde 1 hak)</button>
+              {/if}
+            </div>
+          {/each}
+        {/if}
+      {/each}
+      <p class="ipucu">Görev ödülleri bir günde bilet gelirinin %15'ini geçemez; ödül ana gelirin önüne geçmesin diye.</p>
+
     {:else if sekme === "menu"}
       <h3>Menü</h3>
       <p class="surum">Sürüm: {SURUM}</p>
@@ -437,11 +466,14 @@
 <style>
   .baslangic { padding: 24px; display: flex; flex-direction: column; gap: 14px; max-width: 480px; margin: auto; }
   label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: #94a3b8; flex: 1; }
-  header { display: flex; justify-content: space-between; align-items: center; padding: calc(env(safe-area-inset-top) + 6px) 10px 6px; gap: 8px; background: #111827; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: calc(env(safe-area-inset-top) + 6px) 8px 6px; gap: 6px; background: #111827; font-size: 14px; }
   .kasa { color: #fbbf24; font-weight: 600; white-space: nowrap; }
   .zaman { font-variant-numeric: tabular-nums; font-size: 14px; }
   .hizlar { display: flex; gap: 4px; }
-  .hizlar button { padding: 0 8px; min-width: 40px; }
+  .hizlar button { padding: 0 4px; min-width: 38px; }
+  .firma { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .firma strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .zaman { white-space: nowrap; }
   .aktif { background: #f59e0b !important; color: #111827 !important; }
   .harita { flex: 1 1 45%; min-height: 200px; }
   nav { display: flex; overflow-x: auto; gap: 4px; padding: 6px; background: #111827; }
@@ -463,6 +495,12 @@
   .eklenti small { color: #94a3b8; }
   h4 { margin: 6px 0 0; font-size: 14px; }
   .harita { position: relative; }
+  .gorev-rozet.parla { animation: parla 1s ease-in-out infinite alternate; background: #16a34a; color: #fff; }
+  @keyframes parla { from { transform: scale(1); } to { transform: scale(1.12); } }
+  .cubuk { height: 8px; border-radius: 4px; background: #334155; overflow: hidden; }
+  .cubuk div { height: 100%; background: #22c55e; }
+  .gorev.bitti { opacity: 0.6; }
+  .unvan { color: #fbbf24; font-weight: 700; font-size: 18px; }
   .benim { color: #fbbf24; font-weight: 600; }
   .plan { display: flex; flex-direction: column; gap: 2px; background: #1e293b; border-radius: 10px; padding: 8px 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
   .plan strong { margin-top: 4px; color: #fbbf24; }

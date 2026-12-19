@@ -28,3 +28,4 @@ npm run check   # tip denetimi + bütün testler
 - [x] Aşama 5: yol olayları (radar, polis, kaza ve sigorta, yol kapanması, arıza, hava, mola, yolcu olayları, karar kartları)
 - [x] Ek: gidiş-dönüş sefer, tekrarlı hat, şubesiz şehirde internet ve acente satışı
 - [x] Aşama 6: botlar ve rekabet (28 bota kadar, kolay/orta/zor, fiyat savaşı, personel transferi, sıralama)
+- [x] Aşama 7: görevler ve ödüller (günlük, hat, personel, başarım, bölge koleksiyonları ve unvanlar; ödül üst sınırı günlük biletin %15'i)

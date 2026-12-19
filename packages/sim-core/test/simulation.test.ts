@@ -44,6 +44,7 @@ describe("tam simülasyon", () => {
 
   it("İstanbul-Konya ~650 km normal hızla, bir mola dahil, yaklaşık 9,5 saat sürer", () => {
     const { w, firmaId, otobusler } = ornekDunya(9);
+    w.olaylarKapali = true;
     const id = ok(w, { tip: "seferAc", firmaId, otobusId: otobusler[0]!, duraklar: ["34", "42"], kalkisDk: 60, hiz: "normal" });
     runChecked(w, 1000);
     const t = sefer(w, id)!;
@@ -55,6 +56,7 @@ describe("tam simülasyon", () => {
   it("hızlı sürüş daha erken varır ama daha çok yakar", () => {
     const sonuc = (hiz: "normal" | "hizli") => {
       const { w, firmaId, otobusler } = ornekDunya(11);
+      w.olaylarKapali = true;
       const id = ok(w, { tip: "seferAc", firmaId, otobusId: otobusler[0]!, duraklar: ["34", "6"], kalkisDk: 30, hiz });
       runChecked(w, 700);
       const t = sefer(w, id)!;

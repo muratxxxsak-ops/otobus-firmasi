@@ -30,6 +30,16 @@ export interface Company {
   acenteler: string[];
   /** Sürekli tekrarlanan gidiş-dönüş hatları. */
   hatlar: Hat[];
+  /** Bugünün ve dünün özet sayıları (görev ödüllerinin ölçeği ve üst sınırı için). */
+  gunluk: GunOzeti;
+  dun: GunOzeti;
+  gorevler: Gorev[];
+  /** Sefer ulaştırılan şehirler (koleksiyonlar için). */
+  ziyaret: string[];
+  rozetler: string[];
+  unvan?: string;
+  /** Bugün günlük görev değiştirme hakkı kullanıldı mı. */
+  gorevDegisti: boolean;
   /** Bot firmaysa davranış ayarı. */
   bot?: { zorluk: "kolay" | "orta" | "zor"; sonKarar: number };
 }
@@ -47,6 +57,42 @@ export interface Hat {
   tekrarBeklemeDk: number;
   aktif: boolean;
   tur: number;
+}
+
+export interface GunOzeti {
+  /** Bilet geliri (ana gelir). */
+  bilet: number;
+  /** Yatırımlar (otobüs, şube, eklenti) hariç net. */
+  net: number;
+  ceza: number;
+  odul: number;
+  sefer: number;
+}
+
+export type GorevTuru = "gunluk" | "hat" | "basarim" | "koleksiyon" | "personel";
+export type GorevOlcut =
+  | "yolcu" | "rotarsizSefer" | "doluSefer" | "sehreSefer" | "toplamYolcu" | "cezasizGun" | "otobusSayisi" | "subeSayisi"
+  | "puan" | "ziyaret" | "cezasizSefer" | "sefer" | "yurtDisiSefer" | "kar";
+
+export interface Gorev {
+  id: string;
+  tur: GorevTuru;
+  /** Benzersiz anahtar (başarımlar bir kez verilir). */
+  anahtar: string;
+  baslik: string;
+  olcut: GorevOlcut;
+  hedef: number;
+  ilerleme: number;
+  /** Para ödülü (₺). */
+  odul: number;
+  /** Ek ödül: rozet, unvan ya da çalışana yıldız. */
+  ekOdul?: string;
+  durum: "aktif" | "tamam" | "toplandi" | "bitti";
+  bitisDk?: number;
+  sehirId?: string;
+  /** "ziyaret" ölçütü için gereken şehirler. */
+  sehirler?: string[];
+  personelId?: string;
 }
 
 export type OlayTuru = "radar" | "polis" | "kaza" | "kapanma" | "ariza" | "mola" | "yolcu" | "hava";
@@ -193,7 +239,7 @@ export interface CityEvent {
 }
 
 export interface World {
-  surum: 3;
+  surum: 4;
   tohum: number;
   rng: RngState;
   dakika: number;
@@ -207,6 +253,8 @@ export interface World {
   /** Haber bandı (en yenisi başta, en fazla 40). */
   haberler: Haber[];
   kartlar: Kart[];
+  /** Testler ve "rahat mod" için: yol olayları kapalı. */
+  olaylarKapali?: boolean;
   hava: HavaOlayi[];
   /** Haber bandının yakıt fiyatlarına etkisi (1 = başlangıç fiyatı). */
   yakitCarpani: Record<FuelType, number>;

@@ -10,6 +10,7 @@ import {
   adaylariTamamla, ekonomiAdimi, haberEkle, ikramMaliyeti, konforPuani, personelBul, personeliBirak, puanIsle, yeniPersonel,
 } from "./ekonomi.js";
 import { botAdimi, personelTransferi } from "./bot.js";
+import { bosGun, gorevDegistir, gorevGunBasi, gorevleriGuncelle, gorevTopla, ilkGorevler, kaliciGorevler, seferGorevleri } from "./gorev.js";
 import { dakikaOlayi, havaEtkisi, havaUret, kartUygula, kartZamanAsimi, molaKontrol, olayBaslat, sigortaPrimi, surusBaglami } from "./olaylar.js";
 
 export const HIZ: Record<SpeedRule, { hiz: number; yakit: number }> = {
@@ -50,7 +51,7 @@ export function createWorld(tohum: number, sehirler: City[] = loadAllCities()): 
 }
 
 /** Eski sürüm kayıtlarını yeni sürüme taşır (eksik alanlar varsayılanla doldurulur). */
-export const KAYIT_SURUMU = 3;
+export const KAYIT_SURUMU = 4;
 
 export function kayitGoc(w: World): World {
   const v = w as unknown as { surum: number };
@@ -71,6 +72,17 @@ export function kayitGoc(w: World): World {
     t.beklemeDk ??= 0;
     t.olayEtkisi ??= 0;
     t.olaylar ??= [];
+  }
+  // v4: görevler
+  for (const f of w.firmalar) {
+    if (f.gorevler) continue;
+    f.gunluk = bosGun();
+    f.dun = bosGun();
+    f.gorevler = [];
+    f.ziyaret = [];
+    f.rozetler = [];
+    f.gorevDegisti = false;
+    if (f.insan) kaliciGorevler(w, f);
   }
   w.surum = KAYIT_SURUMU as World["surum"];
   return w;
@@ -139,6 +151,8 @@ export type Command =
   }
   | { tip: "hatKapat"; firmaId: string; hatId: string }
   | { tip: "personelZam"; firmaId: string; personelId: string }
+  | { tip: "gorevTopla"; firmaId: string; gorevId: string }
+  | { tip: "gorevDegistir"; firmaId: string; gorevId: string }
   | { tip: "seferIptal"; firmaId: string; seferId: string }
   | { tip: "fiyatKuraliEkle"; firmaId: string; kural: Omit<PriceRule, "id" | "eklenmeSirasi"> }
   | { tip: "fiyatKuraliSil"; firmaId: string; kuralId: string }
@@ -224,8 +238,15 @@ export function applyCommand(w: World, cmd: Command): Result {
         sigorta: "zorunlu",
         acenteler: [],
         hatlar: [],
+        gunluk: bosGun(),
+        dun: bosGun(),
+        gorevler: [],
+        ziyaret: [],
+        rozetler: [],
+        gorevDegisti: false,
       };
       w.firmalar.push(f);
+      if (f.insan) ilkGorevler(w, f);
       for (let i = 0; i < balance.personel.baslangicSofor; i++) soforVer(w, f.id);
       return { ok: true, id: f.id };
     }
@@ -455,6 +476,13 @@ export function applyCommand(w: World, cmd: Command): Result {
       f.hatlar.push(h);
       hataBagla(w, h, r.id!, r.donusId!);
       return { ok: true, id: h.id, donusId: r.donusId };
+    }
+    case "gorevTopla":
+    case "gorevDegistir": {
+      const f = firma(w, cmd.firmaId);
+      if (!f) return hata("Firma bulunamadı");
+      const h = cmd.tip === "gorevTopla" ? gorevTopla(w, f, cmd.gorevId) : gorevDegistir(w, f, cmd.gorevId);
+      return h ? hata(h) : { ok: true };
     }
     case "personelZam": {
       const f = firma(w, cmd.firmaId);
@@ -689,7 +717,7 @@ function yolAdimi(w: World, t: Trip): void {
   // Kuruş birikimini kaybetmemek için gider sefer üzerinde biriktirilir, durakta deftere işlenir.
   t.gider += gider;
 
-  const olay = dakikaOlayi(w.rng, surusBaglami(w, t, b, hava.kaza), km);
+  const olay = w.olaylarKapali ? null : dakikaOlayi(w.rng, surusBaglami(w, t, b, hava.kaza), km);
   if (olay) olayBaslat(w, t, olay, (o) => yeniId(w, o));
 
   if (t.segmentIlerlemeKm >= segKm - 1e-9) {
@@ -708,6 +736,7 @@ function seferBitir(w: World, t: Trip, f: Company): void {
   t.varisDk = w.dakika;
   f.tasinanYolcu += t.biletler.filter((x) => !x.gelmeyecek).length;
   puanIsle(w, f, t, otobus(w, t.otobusId)!);
+  seferGorevleri(w, f, t);
 }
 
 function kalkis(w: World, t: Trip): void {
@@ -742,7 +771,9 @@ function kalkis(w: World, t: Trip): void {
 /** Simülasyonu 1 oyun dakikası ilerletir. */
 export function step(w: World): void {
   w.dakika++;
+  if (w.dakika % 1440 === 0) gorevGunBasi(w);
   ekonomiAdimi(w, (o) => yeniId(w, o));
+  if (w.dakika % 10 === 0) for (const f of w.firmalar) if (f.insan) gorevleriGuncelle(w, f);
   if (w.dakika % 1440 === 0) {
     havaUret(w);
     sigortaPrimi(w);
