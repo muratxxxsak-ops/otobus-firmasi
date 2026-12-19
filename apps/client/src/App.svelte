@@ -6,6 +6,7 @@
   } from "@otobus/sim-core";
   import MapCanvas from "./MapCanvas.svelte";
   import { kaydet, sil, yukle } from "./save";
+  import { SURUM } from "./surum";
 
   const tl = (n: number) => `${Math.round(n).toLocaleString("tr-TR")} ₺`;
   const sureYaz = (dk: number) => `${Math.floor(dk / 60)} sa ${dk % 60} dk`;
@@ -238,6 +239,7 @@
 
     {:else if sekme === "menu"}
       <h3>Menü</h3>
+      <p class="surum">Sürüm: {SURUM}</p>
       <p>Oyun her dakika telefona kaydediliyor. Oyunu bitirip baştan başlamak istersen aşağıdaki düğmeyi kullan.</p>
       <button class:tehlike={confirmYeni} onclick={yeniOyun}>{confirmYeni ? "Emin misin? Firma ve kayıt silinecek. Silmek için tekrar dokun" : "Oyunu sonlandır ve sil"}</button>
       {#if confirmYeni}<button onclick={() => (confirmYeni = false)}>Vazgeç</button>{/if}
@@ -262,6 +264,7 @@
   .kart { display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 10px; background: #1e293b; font-size: 14px; }
   .hata { color: #fca5a5; margin: 0; }
   .bilgi { color: #86efac; margin: 0; }
+  .surum { color: #64748b; font-size: 12px; }
   .tehlike { background: #b91c1c; border-color: #b91c1c; color: #fff; }
   .duraklar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0; }
   p { margin: 0; }

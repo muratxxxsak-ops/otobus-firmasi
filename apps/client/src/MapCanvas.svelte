@@ -168,6 +168,6 @@
 <style>
   .kap { position: relative; width: 100%; height: 100%; }
   .kontrol { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 6px; }
-  .kontrol button { width: 44px; padding: 0; font-size: 22px; background: rgba(30, 41, 59, 0.85); }
+  .kontrol button { width: 52px; height: 52px; padding: 0; font-size: 28px; font-weight: 700; background: #f59e0b; color: #111827; border-color: #f59e0b; }
   canvas { width: 100%; height: 100%; display: block; touch-action: none; background: radial-gradient(circle at 50% 45%, #13213d, #0b1222); }
 </style>
