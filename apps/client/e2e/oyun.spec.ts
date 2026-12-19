@@ -460,11 +460,9 @@ test("otogar sahnesi, peronlar, şehir kartı, albüm, firma kimliği ve takip",
   await page.waitForFunction(() => (window as any).__haritaHazir === true, null, { timeout: 30_000 });
   const ist = await page.evaluate(() => { const w = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!)!); return [w.sehirler["34"].lon, w.sehirler["34"].lat]; });
   await page.evaluate((c) => (window as any).__harita.jumpTo({ center: c, zoom: 16.5 }), ist);
-  await page.waitForTimeout(800);
-  const peron = await page.evaluate(() => (window as any).__harita.querySourceFeatures("peronlar").filter((f: any) => f.properties.tur === "peron").length);
-  expect(peron).toBeGreaterThanOrEqual(22);
-  const perondaki = await page.evaluate(() => (window as any).__harita.querySourceFeatures("peronlar").filter((f: any) => f.properties.tur === "otobus").length);
-  expect(perondaki).toBeGreaterThanOrEqual(1);
+  const say = (tur: string) => page.evaluate((t) => (window as any).__harita.querySourceFeatures("peronlar").filter((f: any) => f.properties.tur === t).length, tur);
+  await expect.poll(() => say("peron"), { timeout: 15_000 }).toBeGreaterThanOrEqual(22);
+  await expect.poll(() => say("otobus"), { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
   await page.screenshot({ path: "e2e/sonuc-peron-harita.png" });
   // Otogar sahnesi
   await page.getByRole("button", { name: /İstanbul otogarı/ }).click();

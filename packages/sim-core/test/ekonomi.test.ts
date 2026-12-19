@@ -264,3 +264,16 @@ describe("yoldaki otobüse ekip ataması", () => {
     expect(b1.soforId).toBe(s2);
   });
 });
+
+describe("iş ilanı", () => {
+  it("işe alınan adayın yerine bir saat içinde yenisi gelir", () => {
+    const w = createWorld(11);
+    const id = applyCommand(w, { tip: "firmaKur", ad: "İlan Turizm", insan: true, ilkSube: "34" });
+    if (!id.ok) throw new Error(id.hata);
+    const n = adaylar(w).length;
+    for (const p of adaylar(w).slice(0, 3)) applyCommand(w, { tip: "personelAl", firmaId: id.id!, personelId: p.id });
+    expect(adaylar(w).length).toBe(n - 3);
+    for (let i = 0; i < 60; i++) step(w);
+    expect(adaylar(w).length).toBe(n);
+  });
+});

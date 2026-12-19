@@ -939,6 +939,8 @@ export function step(w: World): void {
   botAdimi(w);
   kartZamanAsimi(w);
   bekleyenAtamalar(w);
+  // İş ilanı her oyun saatinde tamamlanır: işe alınan ya da rakiplerin kaptığı adayın yerine yenisi gelir
+  if (w.dakika % 60 === 0) adaylariTamamla(w, (o) => yeniId(w, o));
   iflasKontrol(w);
   for (const b of w.otobusler) {
     if (b.bakimBitisDk !== undefined && w.dakika >= b.bakimBitisDk) {

@@ -809,7 +809,7 @@
         </div>
       {:else}<p>Bu grupta çalışan yok.</p>{/each}
       {:else}
-      <p class="ipucu">Tecrübeli şoför ve hostes yolcu memnuniyetini artırır ama maaşı yüksektir. Evrak memuru yurt dışı seferlerinde sınırdaki kimlik kontrolünü senin yerine yapar. Adayların yarısı her gün başka iş bulur.</p>
+      <p class="ipucu">Tecrübeli şoför ve hostes yolcu memnuniyetini artırır ama maaşı yüksektir. Evrak memuru yurt dışı seferlerinde sınırdaki kimlik kontrolünü senin yerine yapar. İşe aldığın adayın yerine her oyun saatinde (gerçekte 1 dakika) yenisi gelir; her gün adayların yarısı başka iş bulur.</p>
       {#each ilan as p (p.id)}
         <div class="kart satir">
           <span><strong>{p.ad}</strong><br />{ROL(p.rol)} <span class="puan">{yildiz(p.yildiz)}</span> · {tl(p.maas)}/gün</span>
