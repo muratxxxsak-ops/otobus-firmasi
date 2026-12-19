@@ -2,8 +2,9 @@
   import { balance, busType, type BusTypeId, type FuelType, type IkramId } from "@otobus/data";
   import {
     adaylar, applyCommand, seferOzeti, otobusDurumu, bakimBilgisi, botlariKur, calisanlar, firmaDegeri, createWorld, durakSaatleri, formatZaman, segmentler, giseTahmini, otobusFiyati, otobusMusaitlik,
-    step, subeFiyati, type Command, type SpeedRule, type World,
+    step, subeFiyati, Oda, type Command, type SpeedRule, type World,
   } from "@otobus/sim-core";
+  import { baglan, baglantiHatasi, kodDuzelt, odaBilgisi, odaBilgisiYaz, yeniKod, yerelMod } from "./cok/baglanti";
   import MapView from "./MapView.svelte";
   import { kaydet, sil, yukle } from "./save";
   import { SURUM } from "./surum";
@@ -73,7 +74,94 @@
   let ikinciEl = $state(true);
   let teslimSehir = $state("");
 
-  const benimId = $derived(world?.firmalar.find((f) => f.insan)?.id ?? "");
+  // Çok oyunculu oda (yoksa tek oyunculu)
+  let oda: Oda | null = $state.raw(null);
+  let baslangicModu: "tek" | "kur" | "katil" = $state("tek");
+  let katilKod = $state("");
+  let baglaniyor = $state(false);
+  let benimHizim = $state(1);
+  let kodGoster = $state(false);
+  const kayitliOda = odaBilgisi();
+  const benimId = $derived.by(() => { surum; return oda ? (oda.firmam?.id ?? "") : (world?.firmalar.find((f) => f.insan)?.id ?? ""); });
+  const oyuncular = $derived.by(() => { surum; return oda ? oda.oyuncuListesi() : []; });
+  const etkinHiz = $derived.by(() => { surum; return oda ? oda.hiz : hiz; });
+
+  function odaBagla(o: Oda, kod: string) {
+    o.onSonuc = (_id, r) => {
+      if (!r.ok) { mesaj = r.hata; mesajTuru = "hata"; }
+      else if (r.id === "bekliyor") { mesaj = "Otobüs yolda: çalışan otobüs şehre varınca binecek, sefer iptal olmaz."; mesajTuru = "bilgi"; }
+      surum++;
+    };
+    o.onBilgi = (m) => { mesaj = m; mesajTuru = "bilgi"; };
+    o.onDegisim = () => { if (world !== o.w) world = o.w; };
+    oda = o;
+    world = o.w;
+    odaBilgisiYaz({ kod });
+    (window as unknown as { __oda: Oda }).__oda = o;
+  }
+
+  async function odaKur() {
+    if (baglaniyor) return;
+    baglaniyor = true; mesaj = "";
+    try {
+      const kod = yeniKod();
+      const { depo, oid, ad } = await baglan(kod);
+      const o = await Oda.kur(depo, { oid, oyuncuAdi: ad, firmaAdi: firmaAdi || "Benim Turizm", ilkSube, tohum: Math.floor(Math.random() * 2 ** 31), botSayisi, zorluk: botZorluk });
+      if (typeof o === "string") { mesaj = o; mesajTuru = "hata"; return; }
+      odaBagla(o, kod);
+      teslimSehir = ilkSube;
+      kodGoster = true;
+    } catch (e) { mesaj = baglantiHatasi(e); mesajTuru = "hata"; } finally { baglaniyor = false; }
+  }
+
+  async function odayaKatil(kod: string) {
+    if (baglaniyor) return;
+    kod = kodDuzelt(kod);
+    if (kod.length !== 6) { mesaj = "Oda kodu 6 karakter olmalı"; mesajTuru = "hata"; return; }
+    baglaniyor = true; mesaj = "";
+    try {
+      const { depo, oid, ad } = await baglan(kod);
+      const o = await Oda.katil(depo, oid, ad);
+      if (typeof o === "string") { mesaj = o; mesajTuru = "hata"; return; }
+      odaBagla(o, kod);
+      if (!o.firmam) firmamiKur();
+      teslimSehir = o.firmam?.subeler[0] ?? ilkSube;
+    } catch (e) { mesaj = baglantiHatasi(e); mesajTuru = "hata"; } finally { baglaniyor = false; }
+  }
+
+  function firmamiKur() {
+    if (!oda) return;
+    oda.gonder({ tip: "firmaKur", ad: firmaAdi || "Kardeş Turizm", insan: true, ilkSube });
+    teslimSehir = ilkSube;
+    mesaj = "Firman kuruluyor…"; mesajTuru = "bilgi";
+  }
+
+  function odadanCik() {
+    oda?.durdur();
+    oda = null; world = null; odaBilgisiYaz(null); sekme = "sefer"; mesaj = ""; duraklar = []; seciliOtobus = "";
+  }
+
+  function hizSec(h: number) {
+    if (oda) { benimHizim = h; oda.hizIste(h); }
+    else hiz = h;
+  }
+
+  // Telefon arka plana atılınca kurucu son durumu hemen yazar
+  $effect(() => {
+    const f = () => { if (document.visibilityState === "hidden") void oda?.bosalt(); };
+    document.addEventListener("visibilitychange", f);
+    return () => document.removeEventListener("visibilitychange", f);
+  });
+
+  // Çok oyunculu döngü: kurucu dünyayı yürütür, misafir yetişir
+  $effect(() => {
+    const o = oda;
+    if (!o) return;
+    let id: ReturnType<typeof setTimeout>;
+    const plan = () => { id = setTimeout(() => { o.tik(); surum++; plan(); }, 1000 / Math.max(o.hiz, 1)); };
+    plan();
+    return () => clearTimeout(id);
+  });
   // Dünya yerinde değiştiği için her türetilmiş değer yeni bir kopya döndürür; yoksa Svelte değişikliği görmez.
   const ben = $derived.by(() => { surum; const f = world?.firmalar.find((x) => x.id === benimId); return f ? { ...f, ledger: { ...f.ledger, toplam: { ...f.ledger.toplam } } } : undefined; });
   const seferlerim = $derived.by(() => { surum; const w = world; return w ? w.seferler.filter((t) => t.firmaId === benimId).reverse().slice(0, 40).map((t) => ({ ...t, ...seferOzeti(w, t) })) : []; });
@@ -89,6 +177,7 @@
 
   function komut(c: Command): boolean {
     if (!world) return false;
+    if (oda) { oda.gonder(c); mesaj = ""; return true; }
     const r = applyCommand(world, c);
     mesaj = r.ok ? (r.id === "bekliyor" ? "Otobüs yolda: çalışan otobüs şehre varınca binecek, sefer iptal olmaz." : "") : r.hata;
     mesajTuru = r.ok ? "bilgi" : "hata";
@@ -115,7 +204,7 @@
 
   // Oyun döngüsü: 1x hızda saniyede 1 oyun dakikası
   $effect(() => {
-    if (!world || hiz === 0) return;
+    if (!world || hiz === 0 || oda) return;
     const w = world;
     let sayac = 0;
     const id = setInterval(() => {
@@ -182,28 +271,59 @@
   });
 </script>
 
+{#snippet firmaAlanlari()}
+  <label>Firma adı <input bind:value={firmaAdi} placeholder="Örnek: Kardeşler Turizm" maxlength="30" /></label>
+  <label>İlk yazıhane
+    <select bind:value={ilkSube}>
+      {#each Object.values(createWorld(1).sehirler).filter((c) => !c.yurtDisi).sort((a, b) => a.ad.localeCompare(b.ad, "tr")) as c}
+        <option value={c.id}>{c.ad}</option>
+      {/each}
+    </select>
+  </label>
+{/snippet}
 {#if !world}
   <main class="baslangic">
     <h1>Otobüs Firması</h1>
-    <p>Firmanı kur, ilk yazıhaneni seç. İlk yazıhane ücretsiz, kasanda {tl(balance.baslangic.para)} var.</p>
-    <label>Firma adı <input bind:value={firmaAdi} placeholder="Örnek: Kardeşler Turizm" maxlength="30" /></label>
-    <label>İlk yazıhane
-      <select bind:value={ilkSube}>
-        {#each Object.values(createWorld(1).sehirler).filter((c) => !c.yurtDisi).sort((a, b) => a.ad.localeCompare(b.ad, "tr")) as c}
-          <option value={c.id}>{c.ad}</option>
-        {/each}
-      </select>
-    </label>
-    <div class="satir">
-      <label>Rakip firma sayısı
-        <select bind:value={botSayisi}>{#each [0, 2, 3, 5, 8, 12, 20, 28] as n}<option value={n}>{n === 0 ? "Rakipsiz" : n}</option>{/each}</select>
-      </label>
-      <label>Rakiplerin zorluğu
-        <select bind:value={botZorluk}><option value="kolay">Kolay</option><option value="orta">Orta</option><option value="zor">Zor</option></select>
-      </label>
+    {#if kayitliOda}
+      <button class="primary" disabled={baglaniyor} onclick={() => odayaKatil(kayitliOda.kod)}>{baglaniyor ? "Bağlanıyor…" : `Odaya geri dön (${kayitliOda.kod})`}</button>
+    {/if}
+    <div class="alt" role="tablist" aria-label="Oyun türü">
+      {#each [["tek", "Tek başıma"], ["kur", "Oda kur"], ["katil", "Odaya katıl"]] as [k, ad]}
+        <button role="tab" aria-selected={baslangicModu === k} class:aktif={baslangicModu === k} onclick={() => { baslangicModu = k as typeof baslangicModu; mesaj = ""; }}>{ad}</button>
+      {/each}
     </div>
-    <button class="primary" onclick={oyunuKur}>Oyuna başla</button>
-    {#if mesaj}<p class="hata">{mesaj}</p>{/if}
+    {#if baslangicModu === "katil"}
+      <p>Kardeşinin kurduğu odanın 6 haneli kodunu yaz, sonra kendi firmanı kur. Google hesabınla giriş istenir.</p>
+      <label>Oda kodu <input bind:value={katilKod} placeholder="Örnek: K7M2QX" maxlength="6" autocapitalize="characters" autocomplete="off" /></label>
+      {@render firmaAlanlari()}
+      <button class="primary" disabled={baglaniyor} onclick={() => odayaKatil(katilKod)}>{baglaniyor ? "Bağlanıyor…" : "Odaya katıl"}</button>
+    {:else}
+      <p>{baslangicModu === "kur" ? "Odayı kur, çıkan kodu kardeşine gönder; o da \"Odaya katıl\" deyip kodu yazsın. Google hesabınla giriş istenir." : `Firmanı kur, ilk yazıhaneni seç. İlk yazıhane ücretsiz, kasanda ${tl(balance.baslangic.para)} var.`}</p>
+      {@render firmaAlanlari()}
+      <div class="satir">
+        <label>Rakip firma sayısı
+          <select bind:value={botSayisi}>{#each [0, 2, 3, 5, 8, 12, 20, 28] as n}<option value={n}>{n === 0 ? "Rakipsiz" : n}</option>{/each}</select>
+        </label>
+        <label>Rakiplerin zorluğu
+          <select bind:value={botZorluk}><option value="kolay">Kolay</option><option value="orta">Orta</option><option value="zor">Zor</option></select>
+        </label>
+      </div>
+      {#if baslangicModu === "kur"}
+        <button class="primary" disabled={baglaniyor} onclick={odaKur}>{baglaniyor ? "Oda kuruluyor…" : "Odayı kur"}</button>
+      {:else}
+        <button class="primary" onclick={oyunuKur}>Oyuna başla</button>
+      {/if}
+    {/if}
+    {#if mesaj}<p class={mesajTuru}>{mesaj}</p>{/if}
+  </main>
+{:else if oda && !ben}
+  <main class="baslangic">
+    <h1>Firmanı kur</h1>
+    <p>Odaya bağlandın (kod {odaBilgisi()?.kod}). Şimdi kendi firmanı kur.</p>
+    {@render firmaAlanlari()}
+    <button class="primary" onclick={firmamiKur}>Firmamı kur</button>
+    {#if mesaj}<p class={mesajTuru}>{mesaj}</p>{/if}
+    <button onclick={odadanCik}>Vazgeç</button>
   </main>
 {:else}
   <header>
@@ -211,12 +331,30 @@
     <div class="zaman">{(surum, formatZaman(world.dakika).replace("Gün ", "G").replace(", ", " "))}</div>
     <div class="hizlar">
       {#each [0, 1, 2, 4] as h}
-        <button class:aktif={hiz === h} onclick={() => (hiz = h)}>{h === 0 ? "❚❚" : `${h}x`}</button>
+        <button class:aktif={etkinHiz === h} class:istek={!!oda && benimHizim === h && etkinHiz !== h} onclick={() => hizSec(h)}>{h === 0 ? "❚❚" : `${h}x`}</button>
       {/each}
       <button aria-label="Görevler" class="gorev-rozet" class:parla={toplanacak > 0} class:aktif={sekme === "gorev"} onclick={() => (sekme = sekme === "gorev" ? "sefer" : "gorev")}>🎯{toplanacak ? ` ${toplanacak}` : ""}</button>
       <button aria-label="Menü" class:aktif={sekme === "menu"} onclick={() => { sekme = sekme === "menu" ? "sefer" : "menu"; confirmYeni = false; }}>☰</button>
     </div>
   </header>
+
+  {#if oda}
+    <button class="oda-serit" onclick={() => (sekme = "menu")} aria-label="Oda bilgisi">
+      <span>🔗 Oda <b>{odaBilgisi()?.kod}</b></span>
+      {#each oyuncular as o}<span class:cevrimdisi={!o.cevrimici}>{o.cevrimici ? "🟢" : "⚪"} {o.ad}{o.oid === oda.kurucuId ? " ⭐" : ""}</span>{/each}
+      {#if benimHizim !== etkinHiz}<span class="ipucu">{benimHizim === 0 ? "Durması için ikiniz de ❚❚ demelisiniz" : "Hız en yavaş isteyene göre"}</span>{/if}
+    </button>
+  {/if}
+  {#if kodGoster && oda}
+    <div class="kod-kutusu" role="dialog" aria-label="Oda kodu">
+      <p>Oda kuruldu. Kardeşin "Odaya katıl" deyip bu kodu yazsın:</p>
+      <strong class="oda-kodu">{odaBilgisi()?.kod}</strong>
+      <div class="satir">
+        {#if typeof navigator !== "undefined" && "share" in navigator}<button onclick={() => navigator.share({ text: `Otobüs Firması oda kodu: ${odaBilgisi()?.kod} ${location.origin}${location.pathname}` }).catch(() => {})}>Kodu gönder</button>{/if}
+        <button class="primary" onclick={() => (kodGoster = false)}>Tamam</button>
+      </div>
+    </div>
+  {/if}
 
   <section class="harita">
     <MapView {world} firmaId={benimId} secili={sekme === "sefer" ? duraklar : []} onSehir={sehreDokun} />
@@ -530,9 +668,19 @@
     {:else if sekme === "menu"}
       <h3>Menü</h3>
       <p class="surum">Sürüm: {SURUM}</p>
+      {#if oda}
+        <div class="kart">
+          <strong>Oda {odaBilgisi()?.kod}</strong>
+          {#each oyuncular as o}<span>{o.cevrimici ? "🟢" : "⚪"} {o.ad}{o.oid === oda.kurucuId ? " · oyunu bu telefon yürütüyor ⭐" : ""}{o.cevrimici ? "" : " · çevrimdışı (firması kendi kurallarıyla çalışmaya devam eder)"}</span>{/each}
+          <span class="ipucu">Biri çıkarsa oyun durmaz, diğer telefon yürütmeye devam eder. İkiniz de çıkarsanız oyun kaldığı yerde bekler.</span>
+          <button onclick={odadanCik}>Odadan çık (oda silinmez, kodla geri dönebilirsin)</button>
+        </div>
+      {/if}
+      {#if !oda}
       <p>Oyun her dakika telefona kaydediliyor. Oyunu bitirip baştan başlamak istersen aşağıdaki düğmeyi kullan.</p>
       <button class:tehlike={confirmYeni} onclick={yeniOyun}>{confirmYeni ? "Emin misin? Firma ve kayıt silinecek. Silmek için tekrar dokun" : "Oyunu sonlandır ve sil"}</button>
       {#if confirmYeni}<button onclick={() => (confirmYeni = false)}>Vazgeç</button>{/if}
+      {/if}
     {/if}
   </section>
 {/if}
@@ -553,6 +701,11 @@
   nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 6px; background: #111827; }
   nav button { min-height: 38px; padding: 4px 6px; font-size: 14px; white-space: nowrap; }
   .plaka { display: inline-block; padding: 0 6px; border: 2px solid #1e3a8a; border-left-width: 8px; border-radius: 4px; background: #f8fafc; color: #0f172a; font-family: ui-monospace, monospace; font-weight: 700; font-size: 13px; letter-spacing: 0.5px; }
+  .oda-serit { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; justify-content: flex-start; width: 100%; min-height: 0; padding: 3px 10px; border-radius: 0; border: none; background: #0b1220; font-size: 12px; color: #cbd5e1; text-align: left; }
+  .oda-serit .cevrimdisi { color: #64748b; }
+  .kod-kutusu { position: fixed; inset: auto 12px 30% 12px; z-index: 20; padding: 16px; border-radius: 14px; background: #1e293b; border: 2px solid #f59e0b; display: flex; flex-direction: column; gap: 8px; text-align: center; }
+  .oda-kodu { font-size: 40px; letter-spacing: 6px; font-family: ui-monospace, monospace; color: #fbbf24; }
+  .hizlar button.istek { outline: 2px dashed #f59e0b; }
   .uyari { color: #fca5a5; font-weight: 600; }
   .filtre { display: flex; flex-wrap: wrap; gap: 4px; }
   .filtre button { flex: 1 0 auto; min-height: 32px; font-size: 13px; padding: 2px 8px; }

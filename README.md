@@ -29,3 +29,4 @@ npm run check   # tip denetimi + bütün testler
 - [x] Ek: gidiş-dönüş sefer, tekrarlı hat, şubesiz şehirde internet ve acente satışı
 - [x] Aşama 6: botlar ve rekabet (28 bota kadar, kolay/orta/zor, fiyat savaşı, personel transferi, sıralama)
 - [x] Aşama 7: görevler ve ödüller (günlük, hat, personel, başarım, bölge koleksiyonları ve unvanlar; ödül üst sınırı günlük biletin %15'i)
+- [x] Aşama 8: çok oyunculu (oda kodu, iki telefon, Firestore ile eşitleme, kurucu çıkınca devralma, ikisi de isterse duraklatma)

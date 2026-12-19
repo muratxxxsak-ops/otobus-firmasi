@@ -12,3 +12,4 @@ export * from "./ekonomi.js";
 export * from "./olaylar.js";
 export * from "./bot.js";
 export * from "./gorev.js";
+export * from "./oda.js";
