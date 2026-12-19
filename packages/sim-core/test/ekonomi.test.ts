@@ -277,3 +277,28 @@ describe("iş ilanı", () => {
     expect(adaylar(w).length).toBe(n);
   });
 });
+
+describe("yoldaki otobüse eklenti", () => {
+  it("yoldayken seçilen eklenti sıraya girer, otobüs varınca takılır ve parası o zaman ödenir", () => {
+    const { w, firmaId, otobusler } = ornekDunya(12, 300_000);
+    const b = otobus(w, otobusler[0]!)!;
+    const id = ok(w, { tip: "seferAc", firmaId, otobusId: b.id, duraklar: ["34", "41"], kalkisDk: 60, hiz: "normal" });
+    runChecked(w, 70);
+    expect(sefer(w, id)!.durum).toBe("yolda");
+    const kasa = firma(w, firmaId)!.kasa;
+    const r = applyCommand(w, { tip: "eklentiTak", firmaId, otobusId: b.id, eklenti: "klima" });
+    expect(r.ok && r.id).toBe("bekliyor");
+    ok(w, { tip: "eklentiTak", firmaId, otobusId: b.id, eklenti: "usb" });
+    expect(applyCommand(w, { tip: "eklentiTak", firmaId, otobusId: b.id, eklenti: "klima" }).ok).toBe(false);
+    ok(w, { tip: "eklentiIptal", firmaId, otobusId: b.id, eklenti: "usb" });
+    expect(b.eklentiler).not.toContain("klima");
+    expect(b.bekleyenEklentiler).toEqual(["klima"]);
+    for (let i = 0; i < 600 && sefer(w, id)!.durum === "yolda"; i++) runChecked(w, 1);
+    runChecked(w, 1);
+    expect(b.eklentiler).toContain("klima");
+    expect(b.eklentiler).not.toContain("usb");
+    expect(b.bekleyenEklentiler).toBeUndefined();
+    expect(firma(w, firmaId)!.ledger.toplam.eklenti).toBe(-balance.eklentiler.find((e) => e.id === "klima")!.fiyat);
+    expect(firma(w, firmaId)!.kasa).toBeLessThan(kasa);
+  });
+});

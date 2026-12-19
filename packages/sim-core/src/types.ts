@@ -223,6 +223,8 @@ export interface Bus {
   id: string;
   /** Kolay okunur plaka, ör. "34 KT 101". */
   plaka: string;
+  /** Otobüs yoldayken seçilen eklentiler: otobüs varınca takılır, parası o zaman ödenir. */
+  bekleyenEklentiler?: EklentiId[];
   /** Sponsor giydirmesi: günlük gelir getirir, firma rengi kısmen kaybolur. */
   sponsor?: boolean;
   firmaId: string;

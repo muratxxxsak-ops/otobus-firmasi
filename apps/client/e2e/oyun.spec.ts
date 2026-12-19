@@ -535,3 +535,41 @@ test("ilk açılış rehberi ilerler; reklam ve sadakat kartı alınır", async 
   await expect(page.getByText(/Sadakat kartın var/)).toBeVisible();
   expect(hatalar).toEqual([]);
 });
+
+test("yoldaki otobüse eklenti seçilir, varınca takılmak üzere sırada bekler", async ({ page }) => {
+  const hatalar: string[] = [];
+  page.on("pageerror", (e) => hatalar.push(e.message));
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Eklenti Turizm");
+  await page.locator("select").first().selectOption("34");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await page.getByRole("note", { name: "Rehber" }).getByRole("button", { name: "Rehberi kapat" }).click();
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.getByRole("button", { name: "Satın al" }).click();
+  await page.getByRole("button", { name: "Sefer aç" }).click();
+  const harita = page.locator("div.harita");
+  await harita.click({ position: await sehirNoktasi(page, 28.98, 41.01) });
+  await harita.click({ position: await sehirNoktasi(page, 32.86, 39.93) });
+  await page.locator("label", { hasText: "Otobüs" }).locator("select").selectOption({ index: 1 });
+  await page.getByRole("combobox", { name: "Dönüş türü" }).selectOption("tek");
+  await page.getByRole("button", { name: "Seferi aç" }).click();
+  await page.evaluate(() => {
+    const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
+    const w = JSON.parse(localStorage.getItem(k)!);
+    w.dakika = w.seferler[0].kalkisDk - 1;
+    localStorage.setItem(k, JSON.stringify(w));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Filo" }).click();
+  await expect(page.locator(".kart-baslik").first()).toContainText(/yolda|Yolda/, { timeout: 15_000 });
+  await page.locator(".kart-baslik").first().click();
+  await expect(page.getByText("Otobüs yolda: seçtiğin eklentiler otobüs varınca takılır")).toBeVisible();
+  await page.locator("button.eklenti", { hasText: "Klima" }).click();
+  await expect(page.getByText(/eklenti sıraya alındı/)).toBeVisible();
+  await expect(page.locator(".bekleyen-eklenti")).toContainText("Klima");
+  await expect(page.locator("button.eklenti", { hasText: "Klima" })).toHaveCount(0);
+  await page.locator(".bekleyen-eklenti").getByRole("button", { name: "Vazgeç" }).click();
+  await expect(page.locator(".bekleyen-eklenti")).toHaveCount(0);
+  expect(hatalar).toEqual([]);
+});

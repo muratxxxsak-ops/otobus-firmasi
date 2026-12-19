@@ -183,7 +183,7 @@
   function odaBagla(o: Oda, kod: string) {
     o.onSonuc = (_id, r) => {
       if (!r.ok) { mesaj = r.hata; mesajTuru = "hata"; }
-      else if (r.id === "bekliyor") { mesaj = "Otobüs yolda: çalışan otobüs şehre varınca binecek, sefer iptal olmaz."; mesajTuru = "bilgi"; }
+      else if (r.id === "bekliyor") { mesaj = "Otobüs yolda: seçtiğin işlem otobüs varınca yapılacak, sefer iptal olmaz."; mesajTuru = "bilgi"; }
       surum++;
     };
     o.onBilgi = (m) => { mesaj = m; mesajTuru = "bilgi"; };
@@ -275,7 +275,7 @@
     const r = applyCommand(world, c);
     if (r.ok) ses.tik();
     sonKomutId = r.ok ? (r.id ?? "") : "";
-    mesaj = r.ok ? (r.id === "bekliyor" ? "Otobüs yolda: çalışan otobüs şehre varınca binecek, sefer iptal olmaz." : "") : r.hata;
+    mesaj = r.ok ? (r.id === "bekliyor" ? (c.tip === "eklentiTak" ? "Otobüs yolda: eklenti sıraya alındı, otobüs varınca takılacak." : "Otobüs yolda: çalışan otobüs şehre varınca binecek, sefer iptal olmaz.") : "") : r.hata;
     mesajTuru = r.ok ? "bilgi" : "hata";
     surum++;
     kaydet(world);
@@ -758,7 +758,12 @@
             {#if b.durum < 60}<p class="ipucu">Durum %60'ın altında: yolcu şikâyet eder, arıza riski artar.</p>{/if}
             <label class="satir"><input type="checkbox" checked={!!b.sponsor} onchange={(e) => komut({ tip: "sponsorAyarla", firmaId: benimId, otobusId: b.id, acik: (e.currentTarget as HTMLInputElement).checked })} /> Sponsor giydirmesi (+{tl(balance.reklam.sponsorGunluk)}/gün, bu otobüs bilinirlik getirmez)</label>
             <h4>Eklenti tak</h4>
-            {#each balance.eklentiler.filter((e) => !b.eklentiler.includes(e.id)) as e}
+            {#if b.hal === "yolda"}<p class="ipucu">Otobüs yolda: seçtiğin eklentiler otobüs varınca takılır, parası o zaman ödenir.</p>{/if}
+            {#each b.bekleyenEklentiler ?? [] as id}
+              {@const e = balance.eklentiler.find((x) => x.id === id)}
+              <div class="satir bekleyen-eklenti"><span>⏳ {e?.ad} · varınca takılacak ({tl(e?.fiyat ?? 0)})</span><button onclick={() => komut({ tip: "eklentiIptal", firmaId: benimId, otobusId: b.id, eklenti: id })}>Vazgeç</button></div>
+            {/each}
+            {#each balance.eklentiler.filter((e) => !b.eklentiler.includes(e.id) && !b.bekleyenEklentiler?.includes(e.id)) as e}
               <button class="eklenti" onclick={() => komut({ tip: "eklentiTak", firmaId: benimId, otobusId: b.id, eklenti: e.id })}>
                 <span>{e.ad} · {tl(e.fiyat)}</span><small>{e.aciklama}</small>
               </button>

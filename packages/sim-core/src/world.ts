@@ -185,6 +185,7 @@ export type Command =
   | { tip: "personelAta"; firmaId: string; personelId: string; otobusId: string | null }
   | { tip: "bakimYap"; firmaId: string; otobusId: string }
   | { tip: "eklentiTak"; firmaId: string; otobusId: string; eklenti: EklentiId }
+  | { tip: "eklentiIptal"; firmaId: string; otobusId: string; eklenti: EklentiId }
   | { tip: "kartSec"; firmaId: string; kartId: string; secenek: string }
   | { tip: "sigortaSec"; firmaId: string; sigorta: "zorunlu" | "kasko" }
   | { tip: "izinAl"; firmaId: string; ulke: string }
@@ -501,11 +502,22 @@ export function applyCommand(w: World, cmd: Command): Result {
       const e = balance.eklentiler.find((x) => x.id === cmd.eklenti);
       if (!e) return hata("Bilinmeyen eklenti");
       if (b.eklentiler.includes(e.id)) return hata("Bu eklenti zaten takılı");
-      if (w.seferler.some((t) => t.otobusId === b.id && t.durum === "yolda")) return hata("Otobüs yoldayken eklenti takılamaz");
-      if (!f.subeler.includes(b.sehirId)) return hata("Eklenti sadece şubesi olan şehirde takılır");
+      if (b.bekleyenEklentiler?.includes(e.id)) return hata("Bu eklenti zaten sırada, otobüs varınca takılacak");
+      // Yoldaki otobüse eklenti sıraya alınır: otobüs varınca takılır, parası o zaman ödenir
+      if (otobusYolda(w, b.id)) {
+        (b.bekleyenEklentiler ??= []).push(e.id);
+        return { ok: true, id: "bekliyor" };
+      }
       if (f.kasa < e.fiyat) return hata("Kasada yeterli para yok");
-      post(f, w.dakika, "eklenti", -e.fiyat, `${b.id}: ${e.ad} takıldı`);
+      post(f, w.dakika, "eklenti", -e.fiyat, `${b.plaka}: ${e.ad} takıldı`);
       b.eklentiler.push(e.id);
+      return { ok: true };
+    }
+    case "eklentiIptal": {
+      const b = otobus(w, cmd.otobusId);
+      if (!b || b.firmaId !== cmd.firmaId) return hata("Otobüs bulunamadı");
+      b.bekleyenEklentiler = (b.bekleyenEklentiler ?? []).filter((x) => x !== cmd.eklenti);
+      if (!b.bekleyenEklentiler.length) delete b.bekleyenEklentiler;
       return { ok: true };
     }
     case "acenteAc": {
@@ -662,6 +674,24 @@ function ataSimdi(w: World, p: Personel, b: Bus | undefined): void {
 }
 
 /** Bekleyen ekip atamaları: ilgili otobüsler artık yolda değilse yapılır. */
+/** Sıradaki eklentiler: otobüs yolda değilse takılır (para yetmezse sırada bekler). */
+function bekleyenEklentiler(w: World): void {
+  for (const b of w.otobusler) {
+    if (!b.bekleyenEklentiler?.length || otobusYolda(w, b.id)) continue;
+    const f = firma(w, b.firmaId);
+    if (!f) continue;
+    for (const id of [...b.bekleyenEklentiler]) {
+      const e = balance.eklentiler.find((x) => x.id === id);
+      if (!e || b.eklentiler.includes(id)) { b.bekleyenEklentiler = b.bekleyenEklentiler.filter((x) => x !== id); continue; }
+      if (f.kasa < e.fiyat) continue;
+      post(f, w.dakika, "eklenti", -e.fiyat, `${b.plaka}: ${e.ad} takıldı (sıradaydı)`);
+      b.eklentiler.push(id);
+      b.bekleyenEklentiler = b.bekleyenEklentiler.filter((x) => x !== id);
+    }
+    if (!b.bekleyenEklentiler.length) delete b.bekleyenEklentiler;
+  }
+}
+
 function bekleyenAtamalar(w: World): void {
   for (const p of w.personel) {
     if (!p.bekledigiOtobusId || !p.firmaId) continue;
@@ -939,6 +969,7 @@ export function step(w: World): void {
   botAdimi(w);
   kartZamanAsimi(w);
   bekleyenAtamalar(w);
+  bekleyenEklentiler(w);
   // İş ilanı her oyun saatinde tamamlanır: işe alınan ya da rakiplerin kaptığı adayın yerine yenisi gelir
   if (w.dakika % 60 === 0) adaylariTamamla(w, (o) => yeniId(w, o));
   iflasKontrol(w);
