@@ -16,3 +16,4 @@ export * from "./oda.js";
 export * from "./borsa.js";
 export * from "./sinir.js";
 export * from "./kimlik.js";
+export * from "./reklam.js";

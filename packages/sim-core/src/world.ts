@@ -1,4 +1,5 @@
 import { balance, busType, eklenti, loadAllCities, type BusTypeId, type City, type EklentiId, type FuelType, type IkramId, type TripKind } from "@otobus/data";
+import { pazarlamaFaydasi, reklamGunBasi, reklamKomutu, REKLAM_KOMUTLARI, sadakatMaliyeti, type ReklamKomutu } from "./reklam.js";
 import { kimlikHatasi, varsayilanKimlik, type FirmaKimligi } from "./kimlik.js";
 import { bayram, gun, haftaSonuMu } from "./calendar.js";
 import { gunlukHavuz, paylar, satisOrani, takvimCarpani, type Offer } from "./demand.js";
@@ -55,7 +56,7 @@ export function createWorld(tohum: number, sehirler: City[] = loadAllCities()): 
 }
 
 /** Eski sürüm kayıtlarını yeni sürüme taşır (eksik alanlar varsayılanla doldurulur). */
-export const KAYIT_SURUMU = 8;
+export const KAYIT_SURUMU = 9;
 
 export function kayitGoc(w: World): World {
   const v = w as unknown as { surum: number };
@@ -101,6 +102,8 @@ export function kayitGoc(w: World): World {
   }
   // v7: yurt dışı izinleri
   for (const f of w.firmalar) f.izinler ??= [];
+  // v9: reklam ve sadakat
+  for (const f of w.firmalar) { f.reklamlar ??= []; f.sadakat ??= false; }
   // v8: firma kimliği
   w.firmalar.forEach((f, i) => { f.kimlik ??= varsayilanKimlik(w, i); });
   for (const f of w.firmalar) if (!f.hisse.fiyat) { f.hisse.fiyat = hisseFiyatiHesapla(w, f); f.hisse.gecmis = [f.hisse.fiyat]; }
@@ -186,7 +189,8 @@ export type Command =
   | { tip: "sigortaSec"; firmaId: string; sigorta: "zorunlu" | "kasko" }
   | { tip: "izinAl"; firmaId: string; ulke: string }
   | { tip: "sinirKontrol"; firmaId: string; kartId: string; reddedilen: number[] }
-  | BorsaKomutu;
+  | BorsaKomutu
+  | ReklamKomutu;
 
 export type Result = { ok: true; id?: string; donusId?: string } | { ok: false; hata: string };
 
@@ -285,6 +289,8 @@ export function applyCommand(w: World, cmd: Command): Result {
         borc: 0,
         izinler: [],
         kimlik: varsayilanKimlik(w, w.firmalar.length),
+        reklamlar: [],
+        sadakat: false,
       };
       f.hisse = yeniHisse(f);
       if (cmd.sahip) {
@@ -604,6 +610,7 @@ export function applyCommand(w: World, cmd: Command): Result {
     }
     default:
       if (BORSA_KOMUTLARI.has(cmd.tip)) return borsaKomutu(w, cmd as BorsaKomutu);
+      if (REKLAM_KOMUTLARI.has(cmd.tip)) return reklamKomutu(w, cmd as ReklamKomutu);
       return hata("Bilinmeyen komut");
   }
 }
@@ -738,6 +745,7 @@ function teklif(w: World, t: Trip, i: number, j: number): Offer {
     puan: f.puan,
     koltukCarpani: busType(b.tip).biletCarpani + konfor,
     sureOrani,
+    pazarlama: pazarlamaFaydasi(w, f, t.duraklar[i]!, b),
   };
 }
 
@@ -867,6 +875,7 @@ function segmentBitti(w: World, t: Trip, f: Company, b: Bus): void {
 function seferBitir(w: World, t: Trip, f: Company): void {
   const yakitBakimYol = post(f, w.dakika, "yakit", -t.gider, `Sefer ${t.id} yakıt, bakım ve yol`);
   t.gider = -yakitBakimYol + ikramMaliyeti(t.ikram, t.biletler.filter((x) => !x.gelmeyecek).length);
+  sadakatMaliyeti(w, f, t);
   t.durum = "tamamlandi";
   t.varisDk = w.dakika;
   f.tasinanYolcu += t.biletler.filter((x) => !x.gelmeyecek).length;
@@ -914,7 +923,7 @@ function kalkis(w: World, t: Trip): void {
 /** Simülasyonu 1 oyun dakikası ilerletir. */
 export function step(w: World): void {
   w.dakika++;
-  if (w.dakika % 1440 === 0) { gorevGunBasi(w); borsaGunBasi(w); }
+  if (w.dakika % 1440 === 0) { gorevGunBasi(w); borsaGunBasi(w); reklamGunBasi(w); }
   if (w.dakika % 60 === 0) borsaSaatlik(w);
   ekonomiAdimi(w, (o) => yeniId(w, o));
   if (w.dakika % 10 === 0) for (const f of w.firmalar) if (f.insan) gorevleriGuncelle(w, f);

@@ -27,6 +27,8 @@ export interface Offer {
   koltukCarpani: number;
   /** Bu seferin süresi / direkt sürenin oranı (1 = direkt). */
   sureOrani: number;
+  /** Reklam bilinirliği ve sadakat kartından gelen ek fayda. */
+  pazarlama?: number;
 }
 
 /** Bir teklifin faydası (logit). */
@@ -36,7 +38,8 @@ export function fayda(o: Offer): number {
     -s.fiyat * (o.fiyat / o.referansFiyat - 1) +
     s.puan * (o.puan - 3) +
     s.konfor * (o.koltukCarpani - 1) -
-    s.sure * (o.sureOrani - 1)
+    s.sure * (o.sureOrani - 1) +
+    (o.pazarlama ?? 0)
   );
 }
 

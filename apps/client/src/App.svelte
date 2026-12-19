@@ -57,6 +57,7 @@
   let altMenu: "genel" | "kimlik" | "album" | "ses" = $state("genel");
   let sonKomutId = "";
   let izinUlke = $state("");
+  let reklamSehir = $state("34");
   let acikHisse = $state("");
   let hisseAdet = $state(10_000);
   let satisSehir = $state("");
@@ -383,6 +384,24 @@
   });
   function ayarDegis(a: Partial<Ayarlar>) { ayarlar = { ...ayarlar, ...a }; ayarYaz(ayarlar); }
 
+  // İlk açılış rehberi: adımlar oyuncu yaptıkça kendiliğinden ilerler
+  const REHBER: { metin: string; bitti?: () => boolean; elle?: boolean }[] = [
+    { metin: "Hoş geldin! Önce Filo bölümünden bir otobüs al. İkinci el ucuzdur, şoförü de otomatik gelir.", bitti: () => otobuslerim.length > 0 },
+    { metin: "Şimdi Sefer aç: haritada kalkış şehrine, sonra varış şehrine dokun. Büyük iki şehir arası daha çok yolcu getirir.", bitti: () => duraklar.length >= 2 || seferlerim.length > 0 },
+    { metin: "Otobüsünü seç ve \"Seferi aç\"a bas. Biletler kalkıştan önce yavaş yavaş satılır.", bitti: () => seferlerim.length > 0 },
+    { metin: "Üstteki 2x ve 4x ile zamanı hızlandırabilirsin. Otobüs varınca para kasaya girer; Seferler'den takip et.", elle: true },
+    { metin: "Haritayı otogara kadar yakınlaştır: peronları ve kalkış tablosunu görürsün. Menü'den firma rengini ve logonu seç.", elle: true },
+    { metin: "Para biriktikçe yeni otobüs ve şube al, 🎯 görevleri topla. Kasan eksiye düşerse banka otobüs satar, dikkat!", elle: true },
+  ];
+  let rehberAdim = $state(Number(typeof localStorage !== "undefined" ? (localStorage.getItem("otobus-rehber") ?? 0) : 0));
+  function rehberIlerle(n: number) { rehberAdim = n; localStorage.setItem("otobus-rehber", String(n)); }
+  $effect(() => {
+    surum; otobuslerim; seferlerim; duraklar;
+    let n = rehberAdim;
+    while (n < REHBER.length && REHBER[n]!.bitti?.()) n++;
+    if (n !== rehberAdim) rehberIlerle(n);
+  });
+
   function kalkisDakikasi(): number {
     if (!world) return 0;
     if (kalkisSecim > world.dakika + 30) return kalkisSecim;
@@ -561,6 +580,15 @@
     {/if}
   </section>
 
+  {#if rehberAdim < REHBER.length && ben}
+    <div class="rehber" role="note" aria-label="Rehber">
+      <span>💡 <b>{rehberAdim + 1}/{REHBER.length}</b> {REHBER[rehberAdim]!.metin}</span>
+      <span class="satir">
+        {#if REHBER[rehberAdim]!.elle}<button class="primary" onclick={() => rehberIlerle(rehberAdim + 1)}>Anladım</button>{/if}
+        <button onclick={() => rehberIlerle(REHBER.length)}>Rehberi kapat</button>
+      </span>
+    </div>
+  {/if}
   <nav>
     {#each [["sefer", "🗺️", "Sefer aç"], ["seferler", "🎫", "Seferler"], ["filo", "🚌", "Filo"], ["personel", "👥", "Personel"], ["sube", "🏢", "Şubeler"], ["kasa", "💰", "Kasa"], ["borsa", "📈", "Borsa"]] as [k, ikon, ad]}
       <button class:aktif={sekme === k} aria-label={ad} onclick={() => { sekme = k as typeof sekme; mesaj = ""; if (k === "filo" && otobuslerim.length === 0) altFilo = "al"; }}><span aria-hidden="true">{ikon}</span> {ad}{k === "sube" && tekliflerim.length ? ` (${tekliflerim.length})` : ""}</button>
@@ -728,6 +756,7 @@
               <button onclick={() => komut({ tip: "bakimYap", firmaId: benimId, otobusId: b.id })}>Bakıma al · {tl(bk.ucret)} · {sureYaz(bk.sureDk)}</button>
             {/if}
             {#if b.durum < 60}<p class="ipucu">Durum %60'ın altında: yolcu şikâyet eder, arıza riski artar.</p>{/if}
+            <label class="satir"><input type="checkbox" checked={!!b.sponsor} onchange={(e) => komut({ tip: "sponsorAyarla", firmaId: benimId, otobusId: b.id, acik: (e.currentTarget as HTMLInputElement).checked })} /> Sponsor giydirmesi (+{tl(balance.reklam.sponsorGunluk)}/gün, bu otobüs bilinirlik getirmez)</label>
             <h4>Eklenti tak</h4>
             {#each balance.eklentiler.filter((e) => !b.eklentiler.includes(e.id)) as e}
               <button class="eklenti" onclick={() => komut({ tip: "eklentiTak", firmaId: benimId, otobusId: b.id, eklenti: e.id })}>
@@ -807,6 +836,24 @@
         </select>
       </label>
       <button class="primary" onclick={() => komut({ tip: "subeAc", firmaId: benimId, sehirId: teslimSehir })}>Şube aç</button>
+      <h3>Reklam ve sadakat</h3>
+      <p class="ipucu">Reklam bilinirlik getirir: yolcu seni rakibe tercih eder. Etki zamanla azalır, aynı kampanyayı üst üste vermek daha az getirir.</p>
+      {#if ben?.reklamlar.some((r) => r.bitisDk > world!.dakika)}
+        <p>Süren kampanyalar: {ben.reklamlar.filter((r) => r.bitisDk > world!.dakika).map((r) => `${r.tur === "billboard" ? `${world!.sehirler[r.sehirId!]?.ad} billboardı` : r.tur === "sosyal" ? "sosyal medya" : "bayram"} (${Math.ceil((r.bitisDk - world!.dakika) / 60)} saat)`).join(", ")}</p>
+      {/if}
+      <label>Billboard (o şehirde +%15 bilinirlik, 2 gün)
+        <select bind:value={reklamSehir}>
+          {#each sehirListesi as c}<option value={c.id}>{c.ad}</option>{/each}
+        </select>
+      </label>
+      <button onclick={() => { if (komut({ tip: "reklamVer", firmaId: benimId, tur: "billboard", sehirId: reklamSehir })) { mesaj = "Billboard asıldı."; mesajTuru = "bilgi"; } }}>Billboard as · {tl(balance.reklam.billboard.ucret)}</button>
+      <button onclick={() => { if (komut({ tip: "reklamVer", firmaId: benimId, tur: "sosyal" })) { mesaj = "Sosyal medya kampanyası başladı."; mesajTuru = "bilgi"; } }}>Sosyal medya kampanyası (tüm ülke +%8, 2 gün) · {tl(balance.reklam.sosyal.ucret)}</button>
+      <button onclick={() => { if (komut({ tip: "reklamVer", firmaId: benimId, tur: "bayram" })) { mesaj = "Bayram kampanyası hazır, bayram günlerinde etkili."; mesajTuru = "bilgi"; } }}>Bayram kampanyası (bayramda +%10, 3 gün) · {tl(balance.reklam.bayram.ucret)}</button>
+      {#if ben?.sadakat}
+        <p>💳 Sadakat kartın var.{(ben.puan ?? 3) < balance.reklam.sadakatEnAzPuan ? " Puanın 3'ün altında: kart sahipleri seni bırakıyor!" : " Kart sahipleri %15'e kadar pahalı olsan da seni seçer."}</p>
+      {:else}
+        <button onclick={() => komut({ tip: "sadakatKur", firmaId: benimId })}>💳 Sadakat kartı kur · {tl(balance.reklam.sadakatKurulus)} (10 yolculukta 1 bedava, kârın ~%3'ü)</button>
+      {/if}
       <h3>Yurt dışı izinleri</h3>
       <p class="ipucu">Yabancı bir ülkeye sefer açmak için o ülkenin uluslararası sefer izni gerekir ({tl(balance.yurtDisi.izinUcreti)}, bir kez alınır). Sınır kapılarında 1-4 saat beklenir, bayramlarda daha uzun.</p>
       {#if ben?.izinler.length}<p>İzinler: {ben.izinler.join(", ")}</p>{/if}
@@ -1081,6 +1128,8 @@
   .benim { color: #fbbf24; font-weight: 600; }
   .plan { display: flex; flex-direction: column; gap: 2px; background: #1e293b; border-radius: 10px; padding: 8px 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
   .plan strong { margin-top: 4px; color: #fbbf24; }
+  .rehber { background: #1e3a8a; color: #eff6ff; padding: 6px 10px; font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
+  .rehber button { padding: 4px 10px; font-size: 13px; }
   .sehir-karti { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 7; background: #fffbeb; color: #1c1917; border: 3px solid #d97706; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 4px; max-height: 90%; overflow-y: auto; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
   .sehir-karti p { margin: 2px 0; font-size: 14px; }
   .sehir-karti strong { font-size: 18px; }

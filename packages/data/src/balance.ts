@@ -75,6 +75,24 @@ export const balance = {
     /** Vize isteyen ülkeler (oyun kuralı: Schengen). */
     vizeli: ["Bulgaristan", "Yunanistan", "Romanya"],
   },
+  /** Reklam, sadakat kartı ve sponsor giydirmesi. Bilinirlik yolcunun seçim faydasına eklenir. */
+  reklam: {
+    billboard: { ucret: 15_000, etki: 0.15, sureDk: 2 * 1440 },
+    sosyal: { ucret: 40_000, etki: 0.08, sureDk: 2 * 1440 },
+    bayram: { ucret: 60_000, etki: 0.1, sureDk: 3 * 1440 },
+    /** Aynı yerde süren kampanya varken yenisinin etkisi bu oranla azalır. */
+    azalan: 0.5,
+    enFazla: 0.4,
+    /** Fayda katsayısı: 0.15 bilinirlik ≈ %25 daha fazla pay. */
+    faydaKatsayi: 1.5,
+    sadakatKurulus: 50_000,
+    /** Kart sahibi yolcu fiyat %15 pahalı olsa bile tercih eder (fiyat katsayısı 3 x 0.15). */
+    sadakatFayda: 0.45,
+    /** Bedava biletlerin maliyeti: bilet gelirinin %3'ü. */
+    sadakatMaliyet: 0.03,
+    sadakatEnAzPuan: 3,
+    sponsorGunluk: 800,
+  },
   borsa: { hisseSayisi: 1_000_000, kurucuPayi: 0.6, kontrolPayi: 0.51, komisyon: 0.01, satisBeklemeDk: 60, temettuOrani: 0.1, havaMin: 0.7, havaMax: 1.3, botSatisPrimi: 0.2, gecmisSaat: 72 },
   kredi: { limitOrani: 0.5, gunlukFaiz: 0.02 },
   iflas: { sureDk: 1440, satinAlinanKasaPayi: 0.5 },
@@ -95,7 +113,7 @@ export const balance = {
   },
   talep: {
     /** Çekim modeli: günlük yolcu = k * (P1^a * P2^a) / km^b, P bin kişi. */
-    k: 0.9,
+    k: 0.6,
     a: 0.8,
     b: 1.2,
     takvim: { haftaSonu: 1.3, bayram: 2.0, yazTatiliSahil: 1.5, etkinlik: 2.5 },

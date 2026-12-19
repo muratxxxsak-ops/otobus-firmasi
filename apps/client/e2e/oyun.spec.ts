@@ -511,3 +511,29 @@ test("otogar sahnesi, peronlar, şehir kartı, albüm, firma kimliği ve takip",
   await expect(page.getByRole("button", { name: /Anonsu dene/ })).toBeVisible();
   expect(hatalar).toEqual([]);
 });
+
+test("ilk açılış rehberi ilerler; reklam ve sadakat kartı alınır", async ({ page }) => {
+  const hatalar: string[] = [];
+  page.on("pageerror", (e) => hatalar.push(e.message));
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Rehber Turizm");
+  await page.locator("select").first().selectOption("34");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  const rehber = page.getByRole("note", { name: "Rehber" });
+  await expect(rehber).toContainText("1/6");
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.getByRole("button", { name: "Satın al" }).click();
+  await expect(rehber).toContainText("2/6");
+  await rehber.getByRole("button", { name: "Rehberi kapat" }).click();
+  await expect(rehber).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("note", { name: "Rehber" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Şubeler" }).click();
+  await page.getByRole("button", { name: /Billboard as/ }).click();
+  await expect(page.getByText("Billboard asıldı.")).toBeVisible();
+  await expect(page.getByText(/Süren kampanyalar: İstanbul billboardı/)).toBeVisible();
+  await page.getByRole("button", { name: /Sadakat kartı kur/ }).click();
+  await expect(page.getByText(/Sadakat kartın var/)).toBeVisible();
+  expect(hatalar).toEqual([]);
+});

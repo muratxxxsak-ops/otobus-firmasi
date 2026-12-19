@@ -3,7 +3,7 @@ import type { RngState } from "./rng.js";
 
 export type LedgerCategory =
   | "bilet" | "iade" | "otobus-alim" | "sube-acilis" | "yakit" | "personel" | "bakim" | "yol-ucreti" | "ikram" | "eklenti" | "acente" | "ceza" | "sigorta" | "tamir" | "odul" | "diger"
-  | "hisse" | "temettu" | "kredi" | "faiz" | "sube-satis" | "satin-alma" | "iflas";
+  | "hisse" | "temettu" | "kredi" | "faiz" | "sube-satis" | "satin-alma" | "iflas" | "reklam" | "sadakat" | "sponsor";
 
 export interface Ledger {
   acilis: number;
@@ -44,7 +44,7 @@ export interface Company {
   /** Bugün günlük görev değiştirme hakkı kullanıldı mı. */
   gorevDegisti: boolean;
   /** Bot firmaysa davranış ayarı. */
-  bot?: { zorluk: "kolay" | "orta" | "zor"; sonKarar: number };
+  bot?: { zorluk: "kolay" | "orta" | "zor" | "usta" | "acemi"; sonKarar: number };
   /** Borsa: bu firmanın hisse defteri (firma kimliği ya da "piyasa" -> adet), fiyat ve saatlik geçmiş. */
   hisse: { fiyat: number; gecmis: number[]; sahipler: Record<string, number> };
   /** Başka firmaların hissesini en son ne zaman aldı (1 saat dolmadan satamaz). */
@@ -55,6 +55,10 @@ export interface Company {
   borc: number;
   /** Kasa eksiye düştüğü dakika (1 gün süre tanınır). */
   eksiDk?: number;
+  /** Süren reklam kampanyaları (bilinirlik). */
+  reklamlar: Reklam[];
+  /** Sadakat kartı kuruldu mu. */
+  sadakat: boolean;
   /** Renk, şerit, logo ve slogan (sadece görünüş). */
   kimlik: import("./kimlik.js").FirmaKimligi;
   /** Uluslararası sefer izni alınan ülkeler. */
@@ -219,6 +223,8 @@ export interface Bus {
   id: string;
   /** Kolay okunur plaka, ör. "34 KT 101". */
   plaka: string;
+  /** Sponsor giydirmesi: günlük gelir getirir, firma rengi kısmen kaybolur. */
+  sponsor?: boolean;
   firmaId: string;
   tip: BusTypeId;
   yakit: FuelType;
@@ -244,6 +250,8 @@ export interface Ticket {
   fiyat: number;
   gelmeyecek: boolean;
 }
+
+export interface Reklam { tur: "billboard" | "sosyal" | "bayram"; sehirId?: string; etki: number; basDk: number; bitisDk: number }
 
 export interface Trip {
   id: string;
@@ -316,7 +324,7 @@ export interface CityEvent {
 }
 
 export interface World {
-  surum: 8;
+  surum: 9;
   tohum: number;
   rng: RngState;
   dakika: number;

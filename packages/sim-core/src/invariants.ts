@@ -32,7 +32,8 @@ export function checkInvariants(w: World): string[] {
   for (const t of w.seferler) {
     const b = w.otobusler.find((x) => x.id === t.otobusId);
     if (!b) {
-      v.push(`${t.id}: otobüsü yok`);
+      // Satılan otobüsün eski (biten/iptal) seferleri arşivde kalabilir; açık seferin otobüsü olmalı
+      if (t.durum === "satista" || t.durum === "yolda") v.push(`${t.id}: otobüsü yok`);
       continue;
     }
     const kap = busType(b.tip).koltuk;

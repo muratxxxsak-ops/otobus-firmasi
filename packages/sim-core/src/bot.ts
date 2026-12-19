@@ -10,9 +10,11 @@ import {
 } from "./world.js";
 
 export type BotZorluk = "kolay" | "orta" | "zor";
+/** Denge simülasyonundaki otomatik oyuncular: iyi oynayan "usta", kötü yöneten "acemi". */
+export type OyuncuTipi = BotZorluk | "usta" | "acemi";
 
 /** Zorluğa göre bot davranışı. */
-const AYAR: Record<BotZorluk, {
+const AYAR: Record<OyuncuTipi, {
   /** En fazla otobüs. */ maxOtobus: number;
   /** Kasada tutulacak yedek para. */ yedek: number;
   /** En iyi hattı seçme isabeti (0-1): düşükse rastgele hat seçer. */ isabet: number;
@@ -26,6 +28,8 @@ const AYAR: Record<BotZorluk, {
   kolay: { maxOtobus: 6, yedek: 60_000, isabet: 0.4, aday: 5, ikinciEl: true, hostes: false, fiyatSavasi: false, bakimEsik: 35, transfer: false },
   orta: { maxOtobus: 14, yedek: 45_000, isabet: 0.75, aday: 10, ikinciEl: true, hostes: true, fiyatSavasi: true, bakimEsik: 55, transfer: false },
   zor: { maxOtobus: 25, yedek: 35_000, isabet: 0.95, aday: 16, ikinciEl: true, hostes: true, fiyatSavasi: true, bakimEsik: 65, transfer: true },
+  usta: { maxOtobus: 81, yedek: 40_000, isabet: 1, aday: 20, ikinciEl: true, hostes: true, fiyatSavasi: true, bakimEsik: 65, transfer: false },
+  acemi: { maxOtobus: 81, yedek: 0, isabet: 0.2, aday: 30, ikinciEl: false, hostes: false, fiyatSavasi: false, bakimEsik: 0, transfer: false },
 };
 
 const BOT_ADLARI = [
@@ -93,7 +97,7 @@ function botKarar(w: World, f: Company): void {
   }
 
   // 2b) Zor bot ucuz ve etkili eklentileri takar
-  if (f.bot!.zorluk === "zor") {
+  if (f.bot!.zorluk === "zor" || f.bot!.zorluk === "usta") {
     for (const b of filo) {
       for (const e of ["usb", "klima", "takograf"] as const) {
         if (!b.eklentiler.includes(e) && f.subeler.includes(b.sehirId) && f.kasa > a.yedek * 3) cmd(w, { tip: "eklentiTak", firmaId: f.id, otobusId: b.id, eklenti: e });
@@ -103,7 +107,8 @@ function botKarar(w: World, f: Company): void {
 
   // 3) Otobüs al
   if (filo.length < a.maxOtobus) {
-    const tip: BusTypeId = f.bot!.zorluk === "zor" && filo.length >= 3 && chance(w.rng, 0.3) ? "2+1" : "2+2";
+    const z = f.bot!.zorluk;
+    const tip: BusTypeId = z === "acemi" ? "1+1" : (z === "zor" || z === "usta") && filo.length >= 3 && chance(w.rng, 0.3) ? "2+1" : "2+2";
     const fiyat = otobusFiyati(tip, "dizel", a.ikinciEl, 0.7);
     // Yeni otobüs için en az bir sefer parası da kalsın
     if (f.kasa - fiyat > a.yedek + 20_000) {
@@ -131,6 +136,8 @@ function botKarar(w: World, f: Company): void {
 
   // 6) Fiyat savaşı: doluluğa göre genel fiyat çarpanını ayarla
   if (a.fiyatSavasi) fiyatAyarla(w, f);
+  // Acemi: fahiş fiyat koyar
+  if (f.bot!.zorluk === "acemi" && !f.fiyatKurallari.some((r) => r.kademe === "genel")) cmd(w, { tip: "fiyatKuraliEkle", firmaId: f.id, kural: { kademe: "genel", deger: 1.8, kapsam: {} } });
 }
 
 function ekipAl(w: World, f: Company, rol: "sofor" | "hostes", yedek: number): void {
@@ -175,7 +182,7 @@ function hatAc(w: World, f: Company, b: Bus): void {
   } else {
     secilen = adaylar[Math.floor(next(w.rng) * adaylar.length)]!;
   }
-  const hiz = f.bot!.zorluk === "kolay" && chance(w.rng, 0.3) ? "hizli" : "normal";
+  const hiz = f.bot!.zorluk === "acemi" || (f.bot!.zorluk === "kolay" && chance(w.rng, 0.3)) ? "hizli" : "normal";
   cmd(w, {
     tip: "hatAc", firmaId: f.id, otobusId: b.id, duraklar: [nereden.id, secilen.c.id], kalkisDk, hiz,
     ikram: b.hostesId ? (busType(b.tip).biletCarpani > 1.2 ? "sicak" : "su") : "yok", donusBeklemeDk: 60, tekrarBeklemeDk: 60,

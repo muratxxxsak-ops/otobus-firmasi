@@ -32,4 +32,5 @@ npm run check   # tip denetimi + bütün testler
 - [x] Aşama 8: çok oyunculu (oda kodu, iki telefon, Firestore ile eşitleme, kurucu çıkınca devralma, ikisi de isterse duraklatma)
 - [x] Aşama 9: borsa (saatlik fiyat, %1 komisyon, temettü), banka kredisi ve faiz, firma satın alma (%51), iflas, şube satışı ve kapatma, kardeşler arası teklifler
 - [x] Aşama 10: yurt dışı seferleri (ülke izni, sınır kapısında bekleme, bayram yoğunluğu, sınırda kimlik kontrolü mini oyunu, evrak memuru, Bakü-Kazakistan Hazar feribotu)
-- [x] Aşama 11: otogar sahnesi (4 boy otogar, peronlar, yanaşan/kalkan otobüsler, bekleyen yolcular, kalkış tablosu), haritada en yakın zoomda peronlar, sesler ve anonslar, otobüs takibi, 102 şehir kartı ve albüm, firma kimliği (renk, logo, slogan)
+- [x] Aşama 11: otogar sahnesi (4 boy otogar, peronlar, yanaşan/kalkan otobüsler, bekleyen yolcular, kalkış tablosu), haritada en yakın zoomda peronlar, sesler ve anonslar, otobüs takibi, 102 şehir kartı ve albüm, firma kimliği (renk, logo, slogan), reklam, sadakat kartı, sponsor giydirmesi
+- [x] Aşama 12: denge (denge simülasyonu: `npx vitest run --config tools/denge/vitest.config.ts`; usta otomatik oyuncu 81 otobüse ~11 günde ulaşır, acemi batar), ilk açılış rehberi, ses ve animasyon ayarları, hata düzeltmeleri
