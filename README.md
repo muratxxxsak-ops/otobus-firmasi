@@ -21,6 +21,6 @@ npm run check   # tip denetimi + bütün testler
 ## Aşama durumu
 
 - [x] Aşama 0: iskelet, testler, şehir verisi, denge ayar dosyası
-- [ ] Aşama 1: OpenStreetMap yol grafiği (şimdilik mesafe = kuş uçuşu x 1,3)
+- [ ] Aşama 1: OpenStreetMap yol grafiği (harita görüntüsü OpenFreeMap ile geldi; simülasyon mesafesi şimdilik kuş uçuşu x 1,3)
 - [x] Aşama 2: simülasyon çekirdeği (ilk sürüm)
 - [x] Aşama 3: telefonda ilk oynanabilir sürüm (tek oyunculu, basit harita; iPhone ekranında uçtan uca test)

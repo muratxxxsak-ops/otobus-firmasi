@@ -4,7 +4,7 @@
     applyCommand, beklenenSatis, createWorld, formatZaman, otobusFiyati, otobusMusaitlik, segmentler, seferBiletFiyati,
     satisOrani, seferTuru, step, subeFiyati, tahminiSureDk, type Command, type SpeedRule, type World,
   } from "@otobus/sim-core";
-  import MapCanvas from "./MapCanvas.svelte";
+  import MapView from "./MapView.svelte";
   import { kaydet, sil, yukle } from "./save";
   import { SURUM } from "./surum";
 
@@ -158,7 +158,7 @@
   </header>
 
   <section class="harita">
-    <MapCanvas {world} firmaId={benimId} secili={sekme === "sefer" ? duraklar : []} onSehir={sehreDokun} />
+    <MapView {world} firmaId={benimId} secili={sekme === "sefer" ? duraklar : []} onSehir={sehreDokun} />
   </section>
 
   <nav>

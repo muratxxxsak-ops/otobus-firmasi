@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@otobus/data": "0.1.0",
-    "@otobus/sim-core": "0.1.0"
+    "@otobus/sim-core": "0.1.0",
+    "maplibre-gl": "^5.24.2"
   },
   "devDependencies": {
     "@playwright/test": "1.48",

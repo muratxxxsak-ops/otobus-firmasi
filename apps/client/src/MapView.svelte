@@ -1,0 +1,185 @@
+<script lang="ts">
+  import maplibregl, { type GeoJSONSource, type StyleSpecification } from "maplibre-gl";
+  import "maplibre-gl/dist/maplibre-gl.css";
+  import type { World } from "@otobus/sim-core";
+
+  let { world, firmaId, secili = [], onSehir }: {
+    world: World; firmaId: string; secili?: string[]; onSehir: (id: string) => void;
+  } = $props();
+
+  /** Gerçek harita: OpenFreeMap (OpenStreetMap verisi, ücretsiz, anahtarsız). */
+  const STIL_URL = "https://tiles.openfreemap.org/styles/liberty";
+  const TURKIYE: [[number, number], [number, number]] = [[25.6, 35.7], [44.9, 42.2]];
+
+  /** İnternet yoksa ya da harita sunucusu yanıt vermezse oyun yine çalışsın diye sade yedek stil. */
+  const YEDEK_STIL: StyleSpecification = {
+    version: 8,
+    glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+    sources: {},
+    layers: [{ id: "arka", type: "background", paint: { "background-color": "#dfe7ef" } }],
+  };
+
+  let kap: HTMLDivElement;
+  let harita: maplibregl.Map | null = null;
+  let hazir = $state(false);
+
+  function sehirVerisi(): GeoJSON.FeatureCollection {
+    const f = world.firmalar.find((x) => x.id === firmaId);
+    const sube = new Set(f?.subeler ?? []);
+    return {
+      type: "FeatureCollection",
+      features: Object.values(world.sehirler).map((c) => ({
+        type: "Feature",
+        id: Number(c.id) || undefined,
+        properties: { id: c.id, ad: c.ad, nufus: c.nufusBin, sube: sube.has(c.id), dis: c.yurtDisi, secili: secili.includes(c.id) },
+        geometry: { type: "Point", coordinates: [c.lon, c.lat] },
+      })),
+    };
+  }
+
+  function hatVerisi(): GeoJSON.FeatureCollection {
+    const hatlar: GeoJSON.Feature[] = [];
+    const cizgi = (duraklar: string[]) => duraklar.map((id) => [world.sehirler[id]!.lon, world.sehirler[id]!.lat]);
+    for (const t of world.seferler) {
+      if (t.durum !== "yolda") continue;
+      hatlar.push({ type: "Feature", properties: { benim: t.firmaId === firmaId, tur: "sefer" }, geometry: { type: "LineString", coordinates: cizgi(t.duraklar) } });
+    }
+    if (secili.length > 1) {
+      hatlar.push({ type: "Feature", properties: { benim: true, tur: "plan" }, geometry: { type: "LineString", coordinates: cizgi(secili) } });
+    }
+    return { type: "FeatureCollection", features: hatlar };
+  }
+
+  function otobusVerisi(): GeoJSON.FeatureCollection {
+    const out: GeoJSON.Feature[] = [];
+    for (const t of world.seferler) {
+      if (t.durum !== "yolda") continue;
+      const a = world.sehirler[t.duraklar[t.segment]!]!;
+      const b = world.sehirler[t.duraklar[Math.min(t.segment + 1, t.duraklar.length - 1)]!]!;
+      const p = Math.min(1, t.segmentIlerlemeKm / (t.segmentKm[t.segment] ?? 1));
+      out.push({
+        type: "Feature",
+        properties: { benim: t.firmaId === firmaId },
+        geometry: { type: "Point", coordinates: [a.lon + (b.lon - a.lon) * p, a.lat + (b.lat - a.lat) * p] },
+      });
+    }
+    return { type: "FeatureCollection", features: out };
+  }
+
+  function katmanlariEkle(m: maplibregl.Map) {
+    m.addSource("hatlar", { type: "geojson", data: hatVerisi() });
+    m.addSource("sehirler", { type: "geojson", data: sehirVerisi() });
+    m.addSource("otobusler", { type: "geojson", data: otobusVerisi() });
+    m.addLayer({
+      id: "hatlar", type: "line", source: "hatlar",
+      paint: {
+        "line-color": ["case", ["==", ["get", "tur"], "plan"], "#f59e0b", ["get", "benim"], "#0284c7", "#64748b"],
+        "line-width": ["case", ["==", ["get", "tur"], "plan"], 4, 3],
+        "line-dasharray": [2, 1.5],
+        "line-opacity": 0.85,
+      },
+    });
+    m.addLayer({
+      id: "sehirler", type: "circle", source: "sehirler",
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, ["interpolate", ["linear"], ["get", "nufus"], 50, 3, 15000, 9], 9, ["interpolate", ["linear"], ["get", "nufus"], 50, 7, 15000, 16]],
+        "circle-color": ["case", ["get", "sube"], "#f59e0b", ["get", "dis"], "#8b5cf6", "#334155"],
+        "circle-stroke-color": ["case", ["get", "secili"], "#dc2626", "#ffffff"],
+        "circle-stroke-width": ["case", ["get", "secili"], 3, 1.5],
+      },
+    });
+    m.addLayer({
+      id: "sehir-adlari", type: "symbol", source: "sehirler",
+      layout: {
+        "text-field": ["get", "ad"],
+        "text-font": ["Noto Sans Bold"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 4, 11, 9, 15],
+        "text-offset": [0, 1.2],
+        "text-anchor": "top",
+        "symbol-sort-key": ["-", 0, ["get", "nufus"]],
+      },
+      paint: { "text-color": "#0f172a", "text-halo-color": "#ffffff", "text-halo-width": 1.6 },
+    });
+    m.addLayer({
+      id: "otobusler", type: "circle", source: "otobusler",
+      paint: {
+        "circle-radius": 7,
+        "circle-color": ["case", ["get", "benim"], "#0284c7", "#94a3b8"],
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": 2,
+      },
+    });
+  }
+
+  function guncelle() {
+    if (!harita || !hazir) return;
+    (harita.getSource("sehirler") as GeoJSONSource | undefined)?.setData(sehirVerisi());
+    (harita.getSource("hatlar") as GeoJSONSource | undefined)?.setData(hatVerisi());
+    (harita.getSource("otobusler") as GeoJSONSource | undefined)?.setData(otobusVerisi());
+  }
+
+  function enYakinSehir(x: number, y: number): string | null {
+    if (!harita) return null;
+    let en: string | null = null, mesafe = 28;
+    for (const c of Object.values(world.sehirler)) {
+      const p = harita.project([c.lon, c.lat]);
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d < mesafe) { mesafe = d; en = c.id; }
+    }
+    return en;
+  }
+
+  async function stilGetir(): Promise<StyleSpecification> {
+    try {
+      const r = await fetch(STIL_URL);
+      if (!r.ok) throw new Error(String(r.status));
+      return (await r.json()) as StyleSpecification;
+    } catch {
+      return YEDEK_STIL;
+    }
+  }
+
+  $effect(() => {
+    let iptal = false;
+    stilGetir().then((stil) => {
+      if (iptal) return;
+      const m = new maplibregl.Map({
+        container: kap,
+        style: stil,
+        bounds: TURKIYE,
+        fitBoundsOptions: { padding: 10 },
+        minZoom: 3,
+        maxZoom: 14,
+        attributionControl: { compact: true },
+        dragRotate: false,
+        pitchWithRotate: false,
+      });
+      m.touchZoomRotate.disableRotation();
+      harita = m;
+      (window as unknown as { __harita: maplibregl.Map }).__harita = m;
+      m.on("load", () => { katmanlariEkle(m); hazir = true; });
+      m.on("click", (e) => { const id = enYakinSehir(e.point.x, e.point.y); if (id) onSehir(id); });
+    });
+    const zamanlayici = setInterval(guncelle, 250);
+    return () => { iptal = true; clearInterval(zamanlayici); harita?.remove(); harita = null; };
+  });
+
+  // Seçim değişince hemen çiz
+  $effect(() => { secili; guncelle(); });
+</script>
+
+<div class="kap">
+  <div class="harita" bind:this={kap}></div>
+  <div class="kontrol">
+    <button aria-label="Yakınlaştır" onclick={() => harita?.zoomIn()}>+</button>
+    <button aria-label="Uzaklaştır" onclick={() => harita?.zoomOut()}>−</button>
+    <button aria-label="Türkiye'ye dön" onclick={() => harita?.fitBounds(TURKIYE, { padding: 10 })}>⌂</button>
+  </div>
+</div>
+
+<style>
+  .kap { position: relative; width: 100%; height: 100%; }
+  .harita { position: absolute; inset: 0; background: #dfe7ef; }
+  .kontrol { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
+  .kontrol button { width: 52px; height: 52px; padding: 0; font-size: 28px; font-weight: 700; background: #f59e0b; color: #111827; border-color: #f59e0b; }
+</style>
