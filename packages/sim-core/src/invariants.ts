@@ -12,6 +12,18 @@ export function checkInvariants(w: World): string[] {
     if (n > balance.filo.maxOtobus) v.push(`${f.ad}: ${n} otobüs (sınır ${balance.filo.maxOtobus})`);
     if (f.subeler.length !== new Set(f.subeler).size) v.push(`${f.ad}: aynı şehirde iki şube`);
   }
+  // Ekip tutarlılığı: otobüsteki şoför/hostes o firmanın çalışanıdır ve aynı otobüse bağlıdır.
+  for (const b of w.otobusler) {
+    for (const [rol, id] of [["sofor", b.soforId], ["hostes", b.hostesId]] as const) {
+      if (!id) continue;
+      const p = w.personel.find((x) => x.id === id);
+      if (!p || p.firmaId !== b.firmaId || p.rol !== rol || p.otobusId !== b.id) v.push(`${b.id}: ${rol} kaydı tutarsız`);
+    }
+  }
+  for (const p of w.personel) {
+    if (p.otobusId && p.firmaId === null) v.push(`${p.id}: işsiz ama otobüse atanmış`);
+    if (p.yildiz < 1 || p.yildiz > 5 || p.moral < 0 || p.moral > 100) v.push(`${p.id}: değer aralık dışı`);
+  }
   const yoldaOtobus = new Map<string, string>();
   for (const t of w.seferler) {
     const b = w.otobusler.find((x) => x.id === t.otobusId);

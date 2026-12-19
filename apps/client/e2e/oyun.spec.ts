@@ -144,3 +144,50 @@ test("yoldaki otobüs ve hattı gerçek karayolunu izler", async ({ page }) => {
   await page.waitForTimeout(3000);
   await page.screenshot({ path: "e2e/sonuc-yolda.png" });
 });
+
+test("personel al, hostes ata, eklenti tak, ikramlı sefer aç", async ({ page }) => {
+  const hatalar: string[] = [];
+  page.on("pageerror", (e) => hatalar.push(e.message));
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Ekip Turizm");
+  await page.locator("select").selectOption("34");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.getByRole("button", { name: "Satın al" }).click();
+
+  // Personel: 3 şoförle başlanır, iş ilanından hostes alınır ve boştaki otobüse atanır
+  await page.getByRole("button", { name: "Personel" }).click();
+  await expect(page.getByText(/^3 çalışan/)).toBeVisible();
+  const hostesKart = page.locator(".kart", { hasText: "Host/hostes" }).filter({ has: page.getByRole("button", { name: "İşe al" }) }).first();
+  await hostesKart.getByRole("button", { name: "İşe al" }).click();
+  await expect(page.getByText(/^4 çalışan/)).toBeVisible();
+
+  // Filo: otobüsü aç, klima tak
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.locator(".kart-baslik").first().click();
+  const kasa0 = Number((await page.locator(".kasa").innerText()).replace(/[^0-9]/g, ""));
+  await page.getByRole("button", { name: /Klima/ }).click();
+  await expect(page.getByText("Eklentiler: Klima")).toBeVisible();
+  const kasa1 = Number((await page.locator(".kasa").innerText()).replace(/[^0-9]/g, ""));
+  expect(kasa0 - kasa1).toBe(8000);
+
+  // Sefer: hostes olduğu için ikram seçilebilir
+  await page.getByRole("button", { name: "Sefer aç" }).click();
+  const harita = page.locator("div.harita");
+  await harita.click({ position: await sehirNoktasi(page, 28.98, 41.01) });
+  await harita.click({ position: await sehirNoktasi(page, 32.86, 39.93) });
+  await page.locator("label", { hasText: "Otobüs" }).locator("select").selectOption({ index: 1 });
+  await expect(page.locator(".ekip")).toContainText("Host:");
+  await expect(page.locator(".ekip")).not.toContainText("Host: yok");
+  const ikram = page.locator("label", { hasText: "İkram" }).locator("select");
+  await expect(ikram).toBeEnabled();
+  await ikram.selectOption("yemek");
+  await page.getByRole("button", { name: "Seferi aç" }).click();
+  await expect(page.getByText("Sefer açıldı")).toBeVisible();
+
+  // Kasa sekmesinde puan ve yorum alanı
+  await page.getByRole("button", { name: "Kasa" }).click();
+  await expect(page.getByText(/Firma puanı/)).toBeVisible();
+  await page.screenshot({ path: "e2e/sonuc-personel.png" });
+  expect(hatalar).toEqual([]);
+});

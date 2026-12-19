@@ -1,8 +1,8 @@
-import type { BusTypeId, City, FuelType, TripKind } from "@otobus/data";
+import type { BusTypeId, City, EklentiId, FuelType, IkramId, PersonelRol, TripKind } from "@otobus/data";
 import type { RngState } from "./rng.js";
 
 export type LedgerCategory =
-  | "bilet" | "iade" | "otobus-alim" | "sube-acilis" | "yakit" | "personel" | "bakim" | "yol-ucreti" | "odul" | "diger";
+  | "bilet" | "iade" | "otobus-alim" | "sube-acilis" | "yakit" | "personel" | "bakim" | "yol-ucreti" | "ikram" | "eklenti" | "odul" | "diger";
 
 export interface Ledger {
   acilis: number;
@@ -23,6 +23,37 @@ export interface Company {
   puan: number;
   fiyatKurallari: PriceRule[];
   tasinanYolcu: number;
+  /** Son yolcu yorumları (en yenisi başta, en fazla 30). */
+  yorumlar: Yorum[];
+}
+
+export interface Yorum {
+  dakika: number;
+  seferId: string;
+  yildiz: number;
+  metin: string;
+}
+
+export interface Personel {
+  id: string;
+  /** null: iş ilanındaki aday. */
+  firmaId: string | null;
+  rol: PersonelRol;
+  ad: string;
+  /** 1-5 tecrübe yıldızı. */
+  yildiz: number;
+  /** Günlük maaş (₺). */
+  maas: number;
+  /** 0-100. */
+  moral: number;
+  /** Atandığı otobüs. */
+  otobusId?: string;
+}
+
+export interface Haber {
+  dakika: number;
+  tur: "yakit" | "etkinlik" | "bayram" | "personel" | "firma";
+  metin: string;
 }
 
 export interface Bus {
@@ -35,6 +66,11 @@ export interface Bus {
   /** Duruyorsa bulunduğu şehir. Yoldaysa son çıktığı şehir. */
   sehirId: string;
   toplamKm: number;
+  eklentiler: EklentiId[];
+  soforId?: string;
+  hostesId?: string;
+  /** Bakımdaysa bitiş dakikası. */
+  bakimBitisDk?: number;
 }
 
 export type SpeedRule = "yavas" | "normal" | "hizli";
@@ -56,6 +92,7 @@ export interface Trip {
   tur: TripKind;
   kalkisDk: number;
   hiz: SpeedRule;
+  ikram: IkramId;
   durum: TripStatus;
   /** Durak i ile i+1 arası km. */
   segmentKm: number[];
@@ -69,6 +106,11 @@ export interface Trip {
   varisDk?: number;
   gelir: number;
   gider: number;
+  /** Kalkışta otobüsteki ekip. */
+  soforId?: string;
+  hostesId?: string;
+  /** Varışta yolcuların ortalama memnuniyeti (1-5). */
+  memnuniyet?: number;
 }
 
 export type PriceTier = "hat" | "etkinlik" | "takvim" | "genel";
@@ -89,7 +131,7 @@ export interface CityEvent {
 }
 
 export interface World {
-  surum: 1;
+  surum: 2;
   tohum: number;
   rng: RngState;
   dakika: number;
@@ -98,6 +140,10 @@ export interface World {
   otobusler: Bus[];
   seferler: Trip[];
   etkinlikler: CityEvent[];
+  /** Firmaların çalışanları ve iş ilanındaki adaylar. */
+  personel: Personel[];
+  /** Haber bandı (en yenisi başta, en fazla 40). */
+  haberler: Haber[];
   /** Haber bandının yakıt fiyatlarına etkisi (1 = başlangıç fiyatı). */
   yakitCarpani: Record<FuelType, number>;
   sonrakiId: number;

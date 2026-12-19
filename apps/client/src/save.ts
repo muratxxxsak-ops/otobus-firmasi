@@ -1,4 +1,4 @@
-import type { World } from "@otobus/sim-core";
+import { kayitGoc, type World } from "@otobus/sim-core";
 
 const KEY = "otobus-firmasi-kayit-v1";
 
@@ -10,8 +10,9 @@ export function yukle(): World | null {
   try {
     const s = localStorage.getItem(KEY);
     if (!s) return null;
-    const w = JSON.parse(s) as World;
-    return w.surum === 1 ? w : null;
+    const w = JSON.parse(s) as World & { surum: number };
+    if (w.surum === 1 || w.surum === 2) return kayitGoc(w);
+    return null;
   } catch { return null; }
 }
 

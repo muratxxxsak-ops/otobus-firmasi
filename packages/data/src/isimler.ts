@@ -1,0 +1,5 @@
+/** Personel ve haber metinleri için Türkçe adlar. */
+export const ERKEK_ADLARI = ["Ahmet", "Mehmet", "Mustafa", "Ali", "Hüseyin", "Hasan", "İbrahim", "İsmail", "Osman", "Yusuf", "Murat", "Ömer", "Ramazan", "Halil", "Süleyman", "Abdullah", "Mahmut", "Recep", "Kemal", "Salih", "Erkan", "Cemal", "Orhan", "Kadir", "Yaşar", "Serkan", "Emre", "Burak", "Volkan", "Selim"];
+export const KADIN_ADLARI = ["Ayşe", "Fatma", "Emine", "Hatice", "Zeynep", "Elif", "Meryem", "Şerife", "Zehra", "Sultan", "Hanife", "Merve", "Özlem", "Esra", "Büşra", "Derya", "Gül", "Selin", "Ebru", "Seda"];
+export const SOYADLARI = ["Yılmaz", "Kaya", "Demir", "Şahin", "Çelik", "Yıldız", "Yıldırım", "Öztürk", "Aydın", "Özdemir", "Arslan", "Doğan", "Kılıç", "Aslan", "Çetin", "Kara", "Koç", "Kurt", "Özkan", "Şimşek", "Polat", "Korkmaz", "Erdoğan", "Güneş", "Aksoy", "Tekin", "Bulut", "Keskin", "Ünal", "Turan"];
+export const ETKINLIKLER = ["festivali", "konseri", "fuarı", "maçı", "kültür haftası", "üniversite mezuniyeti", "panayırı"];

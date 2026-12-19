@@ -8,3 +8,4 @@ export * from "./demand.js";
 export * from "./world.js";
 export * from "./invariants.js";
 export * from "./yol.js";
+export * from "./ekonomi.js";

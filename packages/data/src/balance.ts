@@ -5,6 +5,20 @@
 export type BusTypeId = "2+2" | "2+1" | "1+1" | "cift-katli";
 export type FuelType = "dizel" | "lpg" | "benzin";
 export type TripKind = "direkt" | "ekspres" | "normal";
+export type PersonelRol = "sofor" | "hostes";
+export type IkramId = "yok" | "su" | "sicak" | "yemek";
+export type EklentiId = "klima" | "ekran" | "wifi" | "usb" | "muzik" | "diz" | "hgs" | "takograf" | "gps";
+
+export interface Eklenti {
+  id: EklentiId;
+  ad: string;
+  fiyat: number;
+  /** Yolcu memnuniyetine ve seçimine katkı (konfor puanı). */
+  konfor: number;
+  /** Km başına ek bakım gideri (₺). */
+  bakimTlPerKm: number;
+  aciklama: string;
+}
 
 export interface BusType {
   id: BusTypeId;
@@ -66,16 +80,82 @@ export const balance = {
     satisEgrisiUs: 2,
   },
   gider: {
-    /** Bir sefer için personel maliyeti, sefer saati başına. */
-    personelTlPerSaat: 220,
+    /** Lastik, yağ gibi sürekli aşınma gideri (km başına). */
     bakimTlPerKm: 1.5,
     yolUcretiTlPerKm: 1.2,
+  },
+  personel: {
+    /** Günlük maaş, yıldıza göre (indeks = yıldız). Her oyun günü 00:00'da ödenir. */
+    maas: { sofor: [0, 1200, 1600, 2100, 2700, 3400], hostes: [0, 800, 1050, 1350, 1700, 2100] },
+    /** Yeni firmaya verilen ilk şoförler. */
+    baslangicSofor: 3,
+    baslangicSoforYildiz: 2,
+    /** İş ilanında bekleyen aday sayısı (her gün yarısı yenilenir). */
+    adaySayisi: 8,
+    /** Sürüş saati başına moral kaybı, boşta saat başına kazanç. */
+    moralKayipSaat: 1.2,
+    moralKazancSaat: 2,
+    /** Morali bu değerin altına düşen çalışanın günlük istifa ihtimali. */
+    istifaMoral: 25,
+    istifaOlasilik: 0.3,
+  },
+  bakim: {
+    /** Durum puanı başına bakım ücreti (₺), otobüs fiyatına göre ölçeklenir (140 bin ₺ = 1). */
+    puanBasinaTl: 350,
+    /** Bakım süresi: sabit + kayıp puan başına dakika; en fazla 6 saat. */
+    sabitDk: 120,
+    puanBasinaDk: 4,
+    maxDk: 360,
+    /** Km başına durum kaybı. */
+    kmBasinaKayip: 0.004,
+  },
+  ikram: {
+    yok: { ad: "İkram yok", yolcuBasiTl: 0, etki: [-0.1, -0.5] },
+    su: { ad: "Su + kek", yolcuBasiTl: 8, etki: [0, 0] },
+    sicak: { ad: "Sıcak içecek + atıştırmalık", yolcuBasiTl: 20, etki: [0.15, 0.3] },
+    yemek: { ad: "Yemek servisi", yolcuBasiTl: 45, etki: [0.25, 0.6] },
+    /** etki: [kısa yol, uzun yol] memnuniyet katkısı; uzun yol eşiği. */
+    uzunYolKm: 300,
+  } satisfies Record<IkramId, { ad: string; yolcuBasiTl: number; etki: [number, number] }> & { uzunYolKm: number },
+  eklentiler: [
+    { id: "klima", ad: "Klima", fiyat: 8_000, konfor: 0.15, bakimTlPerKm: 0.15, aciklama: "Yazın şart; yoksa şikâyet gelir" },
+    { id: "ekran", ad: "Koltuk arkası ekran", fiyat: 12_000, konfor: 0.15, bakimTlPerKm: 0.1, aciklama: "Uzun yolda yolcuyu oyalar" },
+    { id: "wifi", ad: "Wi-Fi", fiyat: 6_000, konfor: 0.1, bakimTlPerKm: 0.05, aciklama: "Genç yolcu sever" },
+    { id: "usb", ad: "USB şarj", fiyat: 2_000, konfor: 0.05, bakimTlPerKm: 0.02, aciklama: "Ucuz ama yolcu fark eder" },
+    { id: "muzik", ad: "Müzik sistemi", fiyat: 3_000, konfor: 0.05, bakimTlPerKm: 0.02, aciklama: "Kulaklıkla kişisel müzik" },
+    { id: "diz", ad: "Geniş diz mesafesi", fiyat: 15_000, konfor: 0.2, bakimTlPerKm: 0, aciklama: "Rahat koltuk, yüksek puan" },
+    { id: "hgs", ad: "HGS", fiyat: 1_500, konfor: 0, bakimTlPerKm: 0, aciklama: "Otoyol ve köprü ücretinde %10 indirim" },
+    { id: "takograf", ad: "Takograf ve hız uyarıcı", fiyat: 5_000, konfor: 0, bakimTlPerKm: 0.02, aciklama: "Radar cezası riskini düşürür" },
+    { id: "gps", ad: "GPS yol bilgisi", fiyat: 4_000, konfor: 0, bakimTlPerKm: 0.02, aciklama: "Radar noktalarını gösterir" },
+  ] satisfies Eklenti[],
+  puan: {
+    /** Bir seferin firma puanına etkisi: alfa = min(maxAlfa, yolcu / yolcuOlcek). */
+    maxAlfa: 0.15,
+    yolcuOlcek: 300,
+    /** Ortalama fiyatın tabanın bu katını aşması "fırsatçı firma" yorumu getirir. */
+    acgozluEsik: 1.4,
+    acgozluCeza: 0.8,
+    hizliCeza: 0.3,
+  },
+  haber: {
+    /** Dakika başına yakıt haberi olasılığı (günde ortalama 1). */
+    yakitHaberiDk: 1 / 1440,
+    /** Her gün yakıt fiyatı başlangıca bu oranda yaklaşır. */
+    ortalamayaDonus: 0.1,
+    /** Her gün ertesi gün için ilan edilen etkinlik sayısı. */
+    gunlukEtkinlik: 2,
   },
   /** Yol ağına bağlı olmayan (feribotlu) şehirler için kuş uçuşu mesafeyi karayoluna çeviren katsayı. */
   karayoluKatsayisi: 1.3,
 } as const;
 
 export type Balance = typeof balance;
+
+export function eklenti(id: EklentiId): Eklenti {
+  const e = balance.eklentiler.find((x) => x.id === id);
+  if (!e) throw new Error(`Bilinmeyen eklenti: ${id}`);
+  return e;
+}
 
 export function busType(id: BusTypeId): BusType {
   const t = balance.filo.tipler.find((x) => x.id === id);

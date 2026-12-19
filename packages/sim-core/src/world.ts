@@ -1,4 +1,4 @@
-import { balance, busType, loadAllCities, type BusTypeId, type City, type FuelType, type TripKind } from "@otobus/data";
+import { balance, busType, eklenti, loadAllCities, type BusTypeId, type City, type EklentiId, type FuelType, type IkramId, type TripKind } from "@otobus/data";
 import { bayram, gun, haftaSonuMu } from "./calendar.js";
 import { gunlukHavuz, paylar, satisOrani, takvimCarpani, type Offer } from "./demand.js";
 import { roadKm } from "./geo.js";
@@ -6,6 +6,9 @@ import { post } from "./ledger.js";
 import { biletFiyati, tabanFiyat } from "./pricing.js";
 import { chance, createRng, poisson, range } from "./rng.js";
 import type { Bus, Company, PriceRule, SpeedRule, Trip, World } from "./types.js";
+import {
+  adaylariTamamla, ekonomiAdimi, haberEkle, ikramMaliyeti, konforPuani, personelBul, personeliBirak, puanIsle, yeniPersonel,
+} from "./ekonomi.js";
 
 export const HIZ: Record<SpeedRule, { hiz: number; yakit: number }> = {
   yavas: { hiz: 0.9, yakit: 0.92 },
@@ -23,8 +26,8 @@ export const GUNLUK_DILIM = 4;
 export const DONUS_ARASI_DK = 15;
 
 export function createWorld(tohum: number, sehirler: City[] = loadAllCities()): World {
-  return {
-    surum: 1,
+  const w: World = {
+    surum: 2,
     tohum,
     rng: createRng(tohum),
     dakika: 0,
@@ -35,7 +38,47 @@ export function createWorld(tohum: number, sehirler: City[] = loadAllCities()): 
     etkinlikler: [],
     yakitCarpani: { dizel: 1, lpg: 1, benzin: 1 },
     sonrakiId: 1,
+    personel: [],
+    haberler: [],
   };
+  adaylariTamamla(w, (o) => yeniId(w, o));
+  return w;
+}
+
+/** Eski sürüm kayıtlarını yeni sürüme taşır (eksik alanlar varsayılanla doldurulur). */
+export function kayitGoc(w: World): World {
+  const v = w as World & { surum: number };
+  if (v.surum === 2) return w;
+  w.personel ??= [];
+  w.haberler ??= [];
+  for (const f of w.firmalar) {
+    f.yorumlar ??= [];
+    for (let i = 0; i < balance.personel.baslangicSofor; i++) soforVer(w, f.id);
+  }
+  for (const b of w.otobusler) {
+    b.eklentiler ??= [];
+    otobuseSoforAta(w, b);
+  }
+  for (const t of w.seferler) {
+    t.ikram ??= "yok";
+    if (t.durum === "satista" || t.durum === "yolda") t.soforId ??= w.otobusler.find((b) => b.id === t.otobusId)?.soforId;
+  }
+  adaylariTamamla(w, (o) => yeniId(w, o));
+  w.surum = 2;
+  return w;
+}
+
+function soforVer(w: World, firmaId: string): void {
+  const p = yeniPersonel(w, yeniId(w, "P"), "sofor", balance.personel.baslangicSoforYildiz);
+  p.firmaId = firmaId;
+  w.personel.push(p);
+}
+
+/** Boştaki bir şoförü (varsa) otobüse atar. */
+function otobuseSoforAta(w: World, b: Bus): void {
+  if (b.soforId) return;
+  const p = w.personel.find((x) => x.firmaId === b.firmaId && x.rol === "sofor" && !x.otobusId);
+  if (p) { p.otobusId = b.id; b.soforId = p.id; }
 }
 
 function yeniId(w: World, onek: string): string {
@@ -58,10 +101,15 @@ export type Command =
   | { tip: "firmaKur"; ad: string; insan: boolean; ilkSube: string }
   | { tip: "otobusAl"; firmaId: string; otobusTipi: BusTypeId; yakit: FuelType; ikinciEl: boolean; sehirId: string }
   | { tip: "subeAc"; firmaId: string; sehirId: string }
-  | { tip: "seferAc"; firmaId: string; otobusId: string; duraklar: string[]; kalkisDk: number; hiz: SpeedRule }
+  | { tip: "seferAc"; firmaId: string; otobusId: string; duraklar: string[]; kalkisDk: number; hiz: SpeedRule; ikram?: IkramId }
   | { tip: "seferIptal"; firmaId: string; seferId: string }
   | { tip: "fiyatKuraliEkle"; firmaId: string; kural: Omit<PriceRule, "id" | "eklenmeSirasi"> }
-  | { tip: "fiyatKuraliSil"; firmaId: string; kuralId: string };
+  | { tip: "fiyatKuraliSil"; firmaId: string; kuralId: string }
+  | { tip: "personelAl"; firmaId: string; personelId: string }
+  | { tip: "personelCikar"; firmaId: string; personelId: string }
+  | { tip: "personelAta"; firmaId: string; personelId: string; otobusId: string | null }
+  | { tip: "bakimYap"; firmaId: string; otobusId: string }
+  | { tip: "eklentiTak"; firmaId: string; otobusId: string; eklenti: EklentiId };
 
 export type Result = { ok: true; id?: string } | { ok: false; hata: string };
 
@@ -105,7 +153,7 @@ export function tahminiSureDk(segmentKm: number[], hiz: SpeedRule): number {
 /** Otobüsün bir sonraki seferi için nerede ve en erken ne zaman müsait olacağı. */
 export function otobusMusaitlik(w: World, b: Bus): { sehirId: string; enErkenDk: number } {
   const aktif = w.seferler.filter((t) => t.otobusId === b.id && (t.durum === "satista" || t.durum === "yolda"));
-  if (aktif.length === 0) return { sehirId: b.sehirId, enErkenDk: w.dakika };
+  if (aktif.length === 0) return { sehirId: b.sehirId, enErkenDk: Math.max(w.dakika, b.bakimBitisDk ?? 0) };
   const son = aktif.reduce((a, t) => (t.kalkisDk > a.kalkisDk ? t : a));
   return {
     sehirId: son.duraklar[son.duraklar.length - 1]!,
@@ -131,8 +179,10 @@ export function applyCommand(w: World, cmd: Command): Result {
         puan: 3,
         fiyatKurallari: [],
         tasinanYolcu: 0,
+        yorumlar: [],
       };
       w.firmalar.push(f);
+      for (let i = 0; i < balance.personel.baslangicSofor; i++) soforVer(w, f.id);
       return { ok: true, id: f.id };
     }
     case "otobusAl": {
@@ -154,9 +204,11 @@ export function applyCommand(w: World, cmd: Command): Result {
         durum: cmd.ikinciEl ? Math.round(range(w.rng, 55, 75)) : 100,
         sehirId: cmd.sehirId,
         toplamKm: 0,
+        eklentiler: [],
       };
       post(f, w.dakika, "otobus-alim", -fiyat, `${busType(b.tip).ad} alındı`);
       w.otobusler.push(b);
+      otobuseSoforAta(w, b);
       return { ok: true, id: b.id };
     }
     case "subeAc": {
@@ -185,7 +237,10 @@ export function applyCommand(w: World, cmd: Command): Result {
       if (!Number.isInteger(cmd.kalkisDk) || cmd.kalkisDk < w.dakika) return hata("Kalkış saati geçmişte");
       const m = otobusMusaitlik(w, b);
       if (m.sehirId !== d[0]) return hata(`Otobüs o saatte ${sehir(w, m.sehirId).ad} şehrinde olacak`);
-      if (cmd.kalkisDk < m.enErkenDk) return hata("Otobüs o saatte başka bir seferde");
+      if (cmd.kalkisDk < m.enErkenDk) return hata(b.bakimBitisDk && b.bakimBitisDk > cmd.kalkisDk ? "Otobüs o saatte bakımda" : "Otobüs o saatte başka bir seferde");
+      if (!b.soforId) return hata("Otobüsün şoförü yok: Personel bölümünden şoför ata");
+      const ikram: IkramId = cmd.ikram ?? (b.hostesId ? "su" : "yok");
+      if (ikram !== "yok" && !b.hostesId) return hata("İkram için otobüste host/hostes olmalı");
       const segmentKm = segmentler(w, d);
       const t: Trip = {
         id: yeniId(w, "S"),
@@ -195,6 +250,7 @@ export function applyCommand(w: World, cmd: Command): Result {
         tur: seferTuru(w, d),
         kalkisDk: cmd.kalkisDk,
         hiz: cmd.hiz,
+        ikram,
         durum: "satista",
         segmentKm,
         dolu: segmentKm.map(() => 0),
@@ -241,7 +297,94 @@ export function applyCommand(w: World, cmd: Command): Result {
       f.fiyatKurallari = f.fiyatKurallari.filter((r) => r.id !== cmd.kuralId);
       return f.fiyatKurallari.length < n ? { ok: true } : hata("Kural bulunamadı");
     }
+    case "personelAl": {
+      const f = firma(w, cmd.firmaId);
+      const p = personelBul(w, cmd.personelId);
+      if (!f || !p) return hata("Aday bulunamadı");
+      if (p.firmaId !== null) return hata("Bu kişi başka bir yerde çalışıyor");
+      p.firmaId = f.id;
+      // Boş koltuğu olan ilk otobüse otomatik atanır
+      const b = w.otobusler.find((x) => x.firmaId === f.id && (p.rol === "sofor" ? !x.soforId : !x.hostesId) && !otobusAktif(w, x.id));
+      if (b) atama(p, b);
+      return { ok: true, id: p.id };
+    }
+    case "personelCikar": {
+      const p = personelBul(w, cmd.personelId);
+      if (!p || p.firmaId !== cmd.firmaId) return hata("Çalışan bulunamadı");
+      if (p.otobusId && otobusAktif(w, p.otobusId)) return hata("Açık seferi olan otobüsün ekibi çıkarılamaz");
+      personeliBirak(w, p);
+      return { ok: true };
+    }
+    case "personelAta": {
+      const p = personelBul(w, cmd.personelId);
+      if (!p || p.firmaId !== cmd.firmaId) return hata("Çalışan bulunamadı");
+      if (p.otobusId && otobusAktif(w, p.otobusId)) return hata("Çalışanın şu anki otobüsünün açık seferi var");
+      const b = cmd.otobusId ? otobus(w, cmd.otobusId) : undefined;
+      if (cmd.otobusId && (!b || b.firmaId !== cmd.firmaId)) return hata("Otobüs bulunamadı");
+      if (b && otobusAktif(w, b.id)) return hata("Açık seferi olan otobüsün ekibi değiştirilemez");
+      // eski yerinden ayır
+      const eski = p.otobusId ? otobus(w, p.otobusId) : undefined;
+      if (eski?.soforId === p.id) eski.soforId = undefined;
+      if (eski?.hostesId === p.id) eski.hostesId = undefined;
+      p.otobusId = undefined;
+      if (b) {
+        const yerindeki = personelBul(w, p.rol === "sofor" ? b.soforId : b.hostesId);
+        if (yerindeki) yerindeki.otobusId = undefined;
+        atama(p, b);
+      }
+      return { ok: true };
+    }
+    case "bakimYap": {
+      const f = firma(w, cmd.firmaId);
+      const b = otobus(w, cmd.otobusId);
+      if (!f || !b || b.firmaId !== f.id) return hata("Otobüs bulunamadı");
+      if (otobusAktif(w, b.id)) return hata("Açık seferi olan otobüs bakıma giremez");
+      if (b.bakimBitisDk && b.bakimBitisDk > w.dakika) return hata("Otobüs zaten bakımda");
+      if (!f.subeler.includes(b.sehirId)) return hata("Bakım sadece şubesi olan şehirde yapılır");
+      const b2 = bakimBilgisi(b);
+      if (b2.kayip < 1) return hata("Otobüs zaten bakımlı");
+      if (f.kasa < b2.ucret) return hata("Kasada yeterli para yok");
+      post(f, w.dakika, "bakim", -b2.ucret, `${b.id} bakımı`);
+      b.bakimBitisDk = w.dakika + b2.sureDk;
+      return { ok: true };
+    }
+    case "eklentiTak": {
+      const f = firma(w, cmd.firmaId);
+      const b = otobus(w, cmd.otobusId);
+      if (!f || !b || b.firmaId !== f.id) return hata("Otobüs bulunamadı");
+      const e = balance.eklentiler.find((x) => x.id === cmd.eklenti);
+      if (!e) return hata("Bilinmeyen eklenti");
+      if (b.eklentiler.includes(e.id)) return hata("Bu eklenti zaten takılı");
+      if (w.seferler.some((t) => t.otobusId === b.id && t.durum === "yolda")) return hata("Otobüs yoldayken eklenti takılamaz");
+      if (!f.subeler.includes(b.sehirId)) return hata("Eklenti sadece şubesi olan şehirde takılır");
+      if (f.kasa < e.fiyat) return hata("Kasada yeterli para yok");
+      post(f, w.dakika, "eklenti", -e.fiyat, `${b.id}: ${e.ad} takıldı`);
+      b.eklentiler.push(e.id);
+      return { ok: true };
+    }
   }
+}
+
+function otobusAktif(w: World, otobusId: string): boolean {
+  return w.seferler.some((t) => t.otobusId === otobusId && (t.durum === "satista" || t.durum === "yolda"));
+}
+
+function atama(p: { id: string; rol: string; otobusId?: string }, b: Bus): void {
+  p.otobusId = b.id;
+  if (p.rol === "sofor") b.soforId = p.id;
+  else b.hostesId = p.id;
+}
+
+/** Bakım ücreti ve süresi (otobüs fiyatıyla ölçeklenir). */
+export function bakimBilgisi(b: Bus): { kayip: number; ucret: number; sureDk: number } {
+  const k = balance.bakim;
+  const kayip = Math.max(0, 100 - b.durum);
+  const olcek = busType(b.tip).fiyatYeni / 140_000;
+  return {
+    kayip,
+    ucret: Math.round(kayip * k.puanBasinaTl * olcek),
+    sureDk: Math.min(k.maxDk, Math.round(k.sabitDk + kayip * k.puanBasinaDk)),
+  };
 }
 
 // ---------------------------------------------------------------- satış
@@ -287,11 +430,13 @@ function teklif(w: World, t: Trip, i: number, j: number): Offer {
   const direktKm = roadKm(sehir(w, t.duraklar[i]!), sehir(w, t.duraklar[j]!));
   const araDurak = j - i - 1;
   const sureOrani = (km + araDurak * (balance.filo.durakBeklemeDk / 60) * balance.filo.seyirHiziKmSa) / direktKm;
+  const konfor = konforPuani(b);
   return {
     fiyat: seferBiletFiyati(w, t, i, j),
-    referansFiyat: tabanFiyat({ km: direktKm, tur: "normal", koltukCarpani: 1 }),
+    // Donanımlı otobüse yolcu biraz daha fazla ödemeye razıdır.
+    referansFiyat: tabanFiyat({ km: direktKm, tur: "normal", koltukCarpani: 1 }) * (1 + konfor * 0.5),
     puan: f.puan,
-    koltukCarpani: busType(b.tip).biletCarpani,
+    koltukCarpani: busType(b.tip).biletCarpani + konfor,
     sureOrani,
   };
 }
@@ -367,13 +512,15 @@ function yolAdimi(w: World, t: Trip): void {
   const km = Math.min(v, segKm - t.segmentIlerlemeKm);
   t.segmentIlerlemeKm += km;
   b.toplamKm += km;
-  b.durum = Math.max(0, b.durum - km * 0.004);
+  b.durum = Math.max(0, b.durum - km * balance.bakim.kmBasinaKayip);
 
   const y = balance.yakit[b.yakit];
+  const ekBakim = b.eklentiler.reduce((s, e) => s + eklenti(e).bakimTlPerKm, 0);
+  const hgs = b.eklentiler.includes("hgs") ? 0.9 : 1;
   const gider =
     (km / 100) * y.litrePer100Km * y.litreFiyat * w.yakitCarpani[b.yakit] * HIZ[t.hiz].yakit +
-    km * balance.gider.bakimTlPerKm +
-    km * balance.gider.yolUcretiTlPerKm;
+    km * (balance.gider.bakimTlPerKm + ekBakim) +
+    km * balance.gider.yolUcretiTlPerKm * hgs;
   // Kuruş birikimini kaybetmemek için gider sefer üzerinde biriktirilir, durakta deftere işlenir.
   t.gider += gider;
 
@@ -387,17 +534,36 @@ function yolAdimi(w: World, t: Trip): void {
 }
 
 function seferBitir(w: World, t: Trip, f: Company): void {
-  const sure = w.dakika - t.kalkisDk;
-  const personel = (sure / 60) * balance.gider.personelTlPerSaat;
   const yakitBakimYol = post(f, w.dakika, "yakit", -t.gider, `Sefer ${t.id} yakıt, bakım ve yol`);
-  const p = post(f, w.dakika, "personel", -personel, `Sefer ${t.id} personel`);
-  t.gider = -(yakitBakimYol + p);
+  t.gider = -yakitBakimYol + ikramMaliyeti(t.ikram, t.biletler.filter((x) => !x.gelmeyecek).length);
   t.durum = "tamamlandi";
   t.varisDk = w.dakika;
   f.tasinanYolcu += t.biletler.filter((x) => !x.gelmeyecek).length;
+  puanIsle(w, f, t, otobus(w, t.otobusId)!);
 }
 
 function kalkis(w: World, t: Trip): void {
+  const f = firma(w, t.firmaId)!;
+  const b = otobus(w, t.otobusId)!;
+  if (!b.soforId) {
+    // Şoförsüz otobüs kalkamaz: sefer iptal, biletler iade, puan düşer.
+    const iade = t.biletler.reduce((s, x) => s + x.fiyat, 0);
+    post(f, w.dakika, "iade", -iade, `Şoför yok, sefer ${t.id} iptal`);
+    t.gelir -= iade;
+    t.biletler = [];
+    t.dolu = t.dolu.map(() => 0);
+    t.durum = "iptal";
+    f.puan = Math.max(1, f.puan - 0.1);
+    if (f.insan) haberEkle(w, "firma", `${f.ad}: şoför olmadığı için ${sehir(w, t.duraklar[0]!).ad} seferi iptal edildi`);
+    return;
+  }
+  t.soforId = b.soforId;
+  t.hostesId = b.hostesId;
+  const ikram = t.hostesId ? t.ikram : "yok";
+  t.ikram = ikram;
+  const yolcu = t.biletler.filter((x) => !x.gelmeyecek).length;
+  const ik = ikramMaliyeti(ikram, yolcu);
+  if (ik > 0) post(f, w.dakika, "ikram", -ik, `Sefer ${t.id} ikram (${yolcu} yolcu)`);
   t.durum = "yolda";
   t.segment = 0;
   t.segmentIlerlemeKm = 0;
@@ -406,6 +572,13 @@ function kalkis(w: World, t: Trip): void {
 /** Simülasyonu 1 oyun dakikası ilerletir. */
 export function step(w: World): void {
   w.dakika++;
+  ekonomiAdimi(w, (o) => yeniId(w, o));
+  for (const b of w.otobusler) {
+    if (b.bakimBitisDk !== undefined && w.dakika >= b.bakimBitisDk) {
+      b.durum = 100;
+      b.bakimBitisDk = undefined;
+    }
+  }
   for (const t of w.seferler) {
     if (t.durum === "satista") {
       if (w.dakika >= t.kalkisDk) kalkis(w, t);
@@ -418,4 +591,63 @@ export function step(w: World): void {
 
 export function run(w: World, dakika: number): void {
   for (let i = 0; i < dakika; i++) step(w);
+}
+
+export interface SeferTaslagi {
+  firmaId: string;
+  otobusId: string;
+  duraklar: string[];
+  kalkisDk: number;
+  hiz: SpeedRule;
+  ikram?: IkramId;
+}
+
+export interface GiseTahmini {
+  km: number;
+  sureDk: number;
+  tur: TripKind;
+  /** Beklenen toplam yolcu (kapasiteyle sınırlı). */
+  beklenen: number;
+  /** %90 olasılıkla satışın düşeceği aralık. */
+  min: number;
+  max: number;
+  /** Uçtan uca bilet fiyatı. */
+  fiyat: number;
+}
+
+/**
+ * Gişe tahmini: henüz açılmamış bir seferin kaç yolcu bulacağı. Satışlar rastgele (Poisson) geldiği için
+ * tek sayı değil %90 aralık verilir. Satış penceresinin sadece kalan kısmı hesaba katılır.
+ */
+export function giseTahmini(w: World, s: SeferTaslagi): GiseTahmini | null {
+  if (s.duraklar.length < 2) return null;
+  const seg = segmentler(w, s.duraklar);
+  const km = seg.reduce((a, x) => a + x, 0);
+  const tur = seferTuru(w, s.duraklar);
+  const sureDk = tahminiSureDk(seg, s.hiz);
+  const b = otobus(w, s.otobusId);
+  if (!b) return { km, sureDk, tur, beklenen: 0, min: 0, max: 0, fiyat: 0 };
+  const sahte: Trip = {
+    id: "__tahmin", firmaId: s.firmaId, otobusId: b.id, duraklar: s.duraklar, tur, kalkisDk: s.kalkisDk, hiz: s.hiz,
+    ikram: s.ikram ?? "yok", durum: "satista", segmentKm: seg, dolu: seg.map(() => 0), biletler: [], segment: 0,
+    segmentIlerlemeKm: 0, durakBeklemeKalanDk: 0, gelir: 0, gider: 0,
+  };
+  w.seferler.push(sahte);
+  let ortalama = 0, fiyat = 0;
+  try {
+    for (let i = 0; i < s.duraklar.length - 1; i++) for (let j = i + 1; j < s.duraklar.length; j++) ortalama += beklenenSatis(w, sahte, i, j);
+    fiyat = seferBiletFiyati(w, sahte, 0, s.duraklar.length - 1);
+  } finally {
+    w.seferler.pop();
+  }
+  const pencere = balance.bilet.satisAcilisDk;
+  ortalama *= satisOrani(pencere, Math.max(0, w.dakika - (s.kalkisDk - pencere)), pencere);
+  const kap = busType(b.tip).koltuk;
+  const yay = 1.645 * Math.sqrt(ortalama) + ortalama * 0.05;
+  return {
+    km, sureDk, tur, fiyat,
+    beklenen: Math.min(kap, ortalama),
+    min: Math.max(0, Math.min(kap, Math.floor(ortalama - yay))),
+    max: Math.min(kap, Math.ceil(ortalama + yay)),
+  };
 }
