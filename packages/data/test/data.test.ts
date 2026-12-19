@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { loadIller, loadYurtDisi, loadAllCities, balance } from "../src/index.js";
+
+const SINIR_KAPILARI = ["Kapıkule", "Hamzabeyli", "İpsala", "Pazarkule", "Sarp", "Türkgözü", "Gürbulak", "Dilucu", "Kapıköy"];
+
+describe("81 il verisi", () => {
+  const iller = loadIller();
+  it("tam 81 il var, plakalar 1-81 eksiksiz ve tekil", () => {
+    expect(iller).toHaveLength(81);
+    const plakalar = iller.map((c) => Number(c.id)).sort((a, b) => a - b);
+    expect(plakalar).toEqual(Array.from({ length: 81 }, (_, i) => i + 1));
+  });
+  it("il adları tekil", () => {
+    expect(new Set(iller.map((c) => c.ad)).size).toBe(81);
+  });
+  it("koordinatlar Türkiye sınırları içinde", () => {
+    for (const c of iller) {
+      expect(c.lat, c.ad).toBeGreaterThan(35.8);
+      expect(c.lat, c.ad).toBeLessThan(42.2);
+      expect(c.lon, c.ad).toBeGreaterThan(25.6);
+      expect(c.lon, c.ad).toBeLessThan(44.9);
+    }
+  });
+  it("bölge dağılımı resmî 7 bölgeyle uyumlu", () => {
+    const say = (b: string) => iller.filter((c) => c.bolge === b).length;
+    expect(say("Marmara")).toBe(11);
+    expect(say("Ege")).toBe(8);
+    expect(say("Akdeniz")).toBe(8);
+    expect(say("İç Anadolu")).toBe(13);
+    expect(say("Karadeniz")).toBe(18);
+    expect(say("Doğu Anadolu")).toBe(14);
+    expect(say("Güneydoğu Anadolu")).toBe(9);
+  });
+  it("nüfuslar pozitif, en kalabalık İstanbul, sonra Ankara", () => {
+    const sirali = [...iller].sort((a, b) => b.nufusBin - a.nufusBin);
+    expect(sirali[0]?.ad).toBe("İstanbul");
+    expect(sirali[1]?.ad).toBe("Ankara");
+    expect(iller.every((c) => c.nufusBin > 50)).toBe(true);
+    const toplam = iller.reduce((s, c) => s + c.nufusBin, 0);
+    expect(toplam).toBeGreaterThan(83_000);
+    expect(toplam).toBeLessThan(88_000);
+  });
+});
+
+describe("yurt dışı şehirleri", () => {
+  const dis = loadYurtDisi();
+  it("21 şehir, kodlar tekil, sınır kapıları bilinen kapılar", () => {
+    expect(dis).toHaveLength(21);
+    expect(new Set(dis.map((c) => c.id)).size).toBe(21);
+    for (const c of dis) expect(SINIR_KAPILARI, c.ad).toContain(c.sinirKapisi);
+  });
+  it("Kazakistan şehirleri feribot gerektirir, diğerleri gerektirmez", () => {
+    for (const c of dis) expect(Boolean(c.feribot), c.ad).toBe(c.ulke === "Kazakistan");
+  });
+  it("hiçbir yurt dışı kimliği il plakasıyla çakışmaz", () => {
+    const all = loadAllCities();
+    expect(new Set(all.map((c) => c.id)).size).toBe(all.length);
+  });
+});
+
+describe("denge ayarları", () => {
+  it("otobüs tipleri tekil ve mantıklı", () => {
+    const t = balance.filo.tipler;
+    expect(new Set(t.map((x) => x.id)).size).toBe(t.length);
+    for (const x of t) {
+      expect(x.koltuk).toBeGreaterThan(0);
+      expect(x.fiyatYeni).toBeGreaterThan(0);
+    }
+  });
+  it("başlangıç parası en az 2 ikinci el ekonomi otobüse yeter (tasarım: 2-3 otobüs)", () => {
+    const ikinciEl = 140_000 * balance.filo.ikinciElFiyatOrani.max;
+    expect(balance.baslangic.para / ikinciEl).toBeGreaterThanOrEqual(2.9);
+  });
+});
