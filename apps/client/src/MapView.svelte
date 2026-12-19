@@ -1,7 +1,7 @@
 <script lang="ts">
   import maplibregl, { type GeoJSONSource, type StyleSpecification } from "maplibre-gl";
   import "maplibre-gl/dist/maplibre-gl.css";
-  import type { World } from "@otobus/sim-core";
+  import { cizgiNoktasi, rota, yolCizgileri, type Nokta, type World } from "@otobus/sim-core";
 
   let { world, firmaId, secili = [], onSehir }: {
     world: World; firmaId: string; secili?: string[]; onSehir: (id: string) => void;
@@ -39,7 +39,15 @@
 
   function hatVerisi(): GeoJSON.FeatureCollection {
     const hatlar: GeoJSON.Feature[] = [];
-    const cizgi = (duraklar: string[]) => duraklar.map((id) => [world.sehirler[id]!.lon, world.sehirler[id]!.lat]);
+    // Hat, duraklar arası gerçek karayolu rotalarından oluşur.
+    const cizgi = (duraklar: string[]) => {
+      const out: Nokta[] = [];
+      for (let i = 0; i + 1 < duraklar.length; i++) {
+        const c = rota(world.sehirler[duraklar[i]!]!, world.sehirler[duraklar[i + 1]!]!).cizgi;
+        out.push(...(i === 0 ? c : c.slice(1)));
+      }
+      return out;
+    };
     for (const t of world.seferler) {
       if (t.durum !== "yolda") continue;
       hatlar.push({ type: "Feature", properties: { benim: t.firmaId === firmaId, tur: "sefer" }, geometry: { type: "LineString", coordinates: cizgi(t.duraklar) } });
@@ -56,27 +64,46 @@
       if (t.durum !== "yolda") continue;
       const a = world.sehirler[t.duraklar[t.segment]!]!;
       const b = world.sehirler[t.duraklar[Math.min(t.segment + 1, t.duraklar.length - 1)]!]!;
-      const p = Math.min(1, t.segmentIlerlemeKm / (t.segmentKm[t.segment] ?? 1));
+      const p = Math.min(1, t.segmentIlerlemeKm / (t.segmentKm[t.segment] || 1));
       out.push({
         type: "Feature",
-        properties: { benim: t.firmaId === firmaId },
-        geometry: { type: "Point", coordinates: [a.lon + (b.lon - a.lon) * p, a.lat + (b.lat - a.lat) * p] },
+        properties: { benim: t.firmaId === firmaId, sefer: t.id },
+        // Otobüs, bu aradaki gerçek yol çizgisi üzerinde aldığı yol oranında ilerler.
+        geometry: { type: "Point", coordinates: cizgiNoktasi(rota(a, b).cizgi, p) },
       });
     }
     return { type: "FeatureCollection", features: out };
   }
 
+  /** Otobüslerin kullandığı ana yollar. Uzak görünümde temel harita bazı otoyolları gizlediği için kendimiz çizeriz. */
+  function anaYolVerisi(): GeoJSON.FeatureCollection {
+    return {
+      type: "FeatureCollection",
+      features: yolCizgileri().map((y) => ({ type: "Feature", properties: { sinif: y.sinif }, geometry: { type: "LineString", coordinates: y.cizgi } })),
+    };
+  }
+
   function katmanlariEkle(m: maplibregl.Map) {
+    m.addSource("anayollar", { type: "geojson", data: anaYolVerisi() });
+    m.addLayer({
+      id: "anayollar", type: "line", source: "anayollar", maxzoom: 11,
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-color": ["match", ["get", "sinif"], 0, "#e8923a", 1, "#f0a95a", "#f4c27f"],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 4, ["match", ["get", "sinif"], 0, 2, 1, 1.6, 1.2], 10, ["match", ["get", "sinif"], 0, 6, 1, 5, 4]],
+        "line-opacity": ["interpolate", ["linear"], ["zoom"], 9.5, 0.9, 11, 0],
+      },
+    });
     m.addSource("hatlar", { type: "geojson", data: hatVerisi() });
     m.addSource("sehirler", { type: "geojson", data: sehirVerisi() });
     m.addSource("otobusler", { type: "geojson", data: otobusVerisi() });
     m.addLayer({
       id: "hatlar", type: "line", source: "hatlar",
+      layout: { "line-join": "round", "line-cap": "round" },
       paint: {
         "line-color": ["case", ["==", ["get", "tur"], "plan"], "#f59e0b", ["get", "benim"], "#0284c7", "#64748b"],
-        "line-width": ["case", ["==", ["get", "tur"], "plan"], 4, 3],
-        "line-dasharray": [2, 1.5],
-        "line-opacity": 0.85,
+        "line-width": ["interpolate", ["linear"], ["zoom"], 4, ["case", ["==", ["get", "tur"], "plan"], 3, 2], 10, ["case", ["==", ["get", "tur"], "plan"], 4, 3], 14, ["case", ["==", ["get", "tur"], "plan"], 7, 5]],
+        "line-opacity": 0.8,
       },
     });
     m.addLayer({

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  applyCommand, beklenenSatis, biletFiyati, checkInvariants, createRng, firma, haversineKm, next, paylar,
+  applyCommand, beklenenSatis, biletFiyati, checkInvariants, cizgiNoktasi, createRng, firma, haversineKm, next, paylar, rota,
   poisson, roadKm, satisOrani, sefer, sehir, tabanFiyat, type PriceContext, type PriceRule,
 } from "../src/index.js";
 import { ok, ornekDunya, runChecked } from "./helpers.js";
@@ -24,17 +24,60 @@ describe("rastgelelik", () => {
   });
 });
 
-describe("mesafe", () => {
+describe("mesafe ve yol ağı", () => {
   const w = ornekDunya().w;
-  // GEÇİCİ: tek katsayılı kuş uçuşu modeli ±%20 tutturabiliyor. Aşama 1 (OSM yol grafiği) ile bu sınır ±%5 olacak.
-  it("gerçek karayolu mesafelerine ±%20 yakın (geçici kuş uçuşu modeli)", () => {
+  it("gerçek karayolu mesafelerine ±%5 yakın", () => {
     const gercek: [string, string, number][] = [
       ["34", "6", 450], ["34", "42", 660], ["34", "35", 480], ["6", "35", 580], ["6", "42", 260], ["34", "61", 1070],
+      ["6", "65", 1220], ["35", "7", 450], ["34", "SOF", 550], ["34", "16", 150], ["53", "61", 77],
     ];
     for (const [a, b, km] of gercek) {
       const k = roadKm(sehir(w, a), sehir(w, b));
-      expect(Math.abs(k - km) / km, `${a}-${b}: ${k.toFixed(0)}`).toBeLessThan(0.2);
+      expect(Math.abs(k - km) / km, `${a}-${b}: ${k.toFixed(0)}`).toBeLessThan(0.05);
     }
+  });
+  it("feribot dışındaki bütün şehirler yol ağıyla birbirine bağlı", () => {
+    const karayolu = Object.values(w.sehirler).filter((c) => !c.feribot);
+    for (const a of karayolu) for (const b of karayolu) {
+      if (a.id >= b.id) continue;
+      const r = rota(a, b);
+      expect(r.karayolu, `${a.ad}-${b.ad}`).toBe(true);
+      // yol, kuş uçuşundan kısa olamaz ve saçma derecede uzun olmamalı (yurt dışında deniz/kapalı sınır dolanılır)
+      const kus = haversineKm(a, b);
+      expect(r.km).toBeGreaterThanOrEqual(kus);
+      const sinir = a.yurtDisi || b.yurtDisi ? 4.5 : 2.6;
+      expect(r.km, `${a.ad}-${b.ad}`).toBeLessThan(kus * sinir + 30);
+    }
+  });
+  it("rota otogardan başlar, otogarda biter, gidiş-dönüş neredeyse aynı", () => {
+    const [a, b] = [sehir(w, "34"), sehir(w, "61")];
+    const r = rota(a, b), d = rota(b, a);
+    expect(r.cizgi[0]).toEqual([a.lon, a.lat]);
+    expect(r.cizgi[r.cizgi.length - 1]).toEqual([b.lon, b.lat]);
+    expect(Math.abs(r.km - d.km) / r.km).toBeLessThan(0.03);
+    expect(r.cizgi.length).toBeGreaterThan(100);
+  });
+  it("rota çizgisinin uzunluğu rota mesafesiyle tutarlı", () => {
+    const r = rota(sehir(w, "6"), sehir(w, "35"));
+    let L = 0;
+    for (let i = 1; i < r.cizgi.length; i++) {
+      const p = r.cizgi[i - 1]!, q = r.cizgi[i]!;
+      L += haversineKm({ lon: p[0], lat: p[1] }, { lon: q[0], lat: q[1] });
+    }
+    expect(Math.abs(L - r.km) / r.km).toBeLessThan(0.04);
+  });
+  it("çizgi üzerinde konum: uçlar ve orta", () => {
+    const c: [number, number][] = [[0, 0], [1, 0], [1, 1]];
+    expect(cizgiNoktasi(c, 0)).toEqual([0, 0]);
+    expect(cizgiNoktasi(c, 1)).toEqual([1, 1]);
+    const m = cizgiNoktasi(c, 0.5);
+    expect(m[0]).toBeCloseTo(1, 2);
+    expect(m[1]).toBeCloseTo(0, 2);
+  });
+  it("feribotlu şehre kuş uçuşu tahmini kullanılır", () => {
+    const r = rota(sehir(w, "34"), sehir(w, "AKT"));
+    expect(r.karayolu).toBe(false);
+    expect(r.km).toBeGreaterThan(haversineKm(sehir(w, "34"), sehir(w, "AKT")));
   });
   it("simetrik ve üçgen eşitsizliğine uyar", () => {
     const [a, b, c] = ["34", "6", "42"].map((id) => sehir(w, id));

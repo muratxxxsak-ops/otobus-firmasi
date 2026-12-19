@@ -71,7 +71,7 @@ export const balance = {
     bakimTlPerKm: 1.5,
     yolUcretiTlPerKm: 1.2,
   },
-  /** Kuş uçuşu mesafeyi karayolu mesafesine çeviren geçici katsayı (Aşama 1'de gerçek yol grafiği gelince kalkar). */
+  /** Yol ağına bağlı olmayan (feribotlu) şehirler için kuş uçuşu mesafeyi karayoluna çeviren katsayı. */
   karayoluKatsayisi: 1.3,
 } as const;
 

@@ -1,4 +1,4 @@
-import { balance } from "@otobus/data";
+import { rota, type Durak } from "./yol.js";
 
 const R_KM = 6371;
 
@@ -13,10 +13,7 @@ export function haversineKm(a: LatLon, b: LatLon): number {
   return 2 * R_KM * Math.asin(Math.sqrt(h));
 }
 
-/**
- * Karayolu mesafesi. GEÇİCİ: Aşama 1'de OpenStreetMap yol grafiği gelene kadar kuş uçuşu x katsayı kullanılır.
- * Bu fonksiyonun imzası değişmeyecek; sadece içi yol grafiğine bağlanacak.
- */
-export function roadKm(a: LatLon, b: LatLon): number {
-  return haversineKm(a, b) * balance.karayoluKatsayisi;
+/** Karayolu mesafesi (km): gerçek yol ağı üzerinden otogardan otogara. */
+export function roadKm(a: Durak, b: Durak): number {
+  return rota(a, b).km;
 }

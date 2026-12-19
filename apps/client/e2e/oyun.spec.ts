@@ -94,3 +94,53 @@ test("menüden oyun sonlandırılıp silinir, yeni oyun başlar", async ({ page 
   await page.reload();
   await expect(page.getByRole("button", { name: "Oyuna başla" })).toBeVisible();
 });
+
+test("yoldaki otobüs ve hattı gerçek karayolunu izler", async ({ page }) => {
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Yol Turizm");
+  await page.locator("select").selectOption("34");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.getByRole("button", { name: "Satın al" }).click();
+  await page.getByRole("button", { name: "Sefer aç" }).click();
+  const harita = page.locator("div.harita");
+  await harita.click({ position: await sehirNoktasi(page, 28.98, 41.01) });
+  await harita.click({ position: await sehirNoktasi(page, 32.86, 39.93) });
+  await page.locator("label", { hasText: "Otobüs" }).locator("select").selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Seferi aç" }).click();
+  await expect(page.getByText("Sefer açıldı")).toBeVisible();
+  // Beklememek için kayıttaki kalkış saatini hemen sonraya çek
+  await page.evaluate(() => {
+    const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
+    const w = JSON.parse(localStorage.getItem(k)!);
+    const t = w.seferler[0];
+    const fark = t.kalkisDk - (w.dakika + 3);
+    t.kalkisDk -= fark;
+    for (const b of t.biletler ?? []) if (typeof b.dk === "number") b.dk = Math.min(b.dk, w.dakika);
+    localStorage.setItem(k, JSON.stringify(w));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "4x" }).click();
+  await page.waitForFunction(() => (window as any).__haritaHazir === true, null, { timeout: 30_000 });
+  await page.waitForFunction(() => {
+    const m = (window as any).__harita;
+    const d = m.getSource("otobusler")?.serialize().data;
+    return d?.features?.length === 1;
+  }, null, { timeout: 30_000 });
+  await page.waitForTimeout(8000);
+  const { otobus, hat } = await page.evaluate(() => {
+    const m = (window as any).__harita;
+    return { otobus: m.getSource("otobusler").serialize().data.features[0].geometry.coordinates, hat: m.getSource("hatlar").serialize().data.features[0].geometry.coordinates };
+  });
+  // Hat düz çizgi değil, yol boyunca yüzlerce nokta
+  expect(hat.length).toBeGreaterThan(100);
+  // Otobüs hat çizgisinin üstünde (en yakın hat noktasına 1 km'den yakın)
+  const enYakin = Math.min(...hat.map(([x, y]: number[]) => Math.hypot((x! - otobus[0]) * 76, (y! - otobus[1]) * 111)));
+  expect(enYakin).toBeLessThan(1);
+  // Otobüs, İstanbul-Ankara kuş uçuşu doğrusundan belirgin şekilde sapabilir; ama Türkiye içinde ve iki şehir arasında
+  expect(otobus[0]).toBeGreaterThan(28.5);
+  expect(otobus[0]).toBeLessThan(33);
+  await page.evaluate(([lo, la]) => (window as any).__harita.jumpTo({ center: [lo, la], zoom: 12 }), otobus);
+  await page.waitForTimeout(3000);
+  await page.screenshot({ path: "e2e/sonuc-yolda.png" });
+});
