@@ -27,24 +27,39 @@ function baslat(): { app: FirebaseApp; db: Firestore } {
   return { app, db };
 }
 
-/** Google ile giriş; zaten girişliyse hemen döner. iPhone'da açılır pencere engellenirse yönlendirmeyle girer. */
-export async function girisYap(): Promise<{ uid: string; ad: string }> {
+/**
+ * Google girişi. iPhone Safari açılır pencereyi ancak dokunuşun hemen içinde açılırsa izin verir;
+ * bu yüzden Firebase önceden hazırlanır (girisHazirla) ve popupGiris dokunuşta beklemeden çağrılır.
+ */
+let hazirlik: Promise<void> | undefined;
+export function girisHazirla(): Promise<void> {
   const auth = getAuth(baslat().app);
-  const mevcut = await new Promise<User | null>((r) => { const k = onAuthStateChanged(auth, (u) => { k(); r(u); }); });
-  if (mevcut) return { uid: mevcut.uid, ad: mevcut.displayName ?? "Oyuncu" };
-  await getRedirectResult(auth).catch(() => null);
-  if (auth.currentUser) return { uid: auth.currentUser.uid, ad: auth.currentUser.displayName ?? "Oyuncu" };
-  const saglayici = new GoogleAuthProvider();
-  try {
-    const s = await signInWithPopup(auth, saglayici);
-    return { uid: s.user.uid, ad: s.user.displayName ?? "Oyuncu" };
-  } catch (e) {
-    const kod = (e as { code?: string }).code;
-    if (kod === "auth/popup-blocked" || kod === "auth/operation-not-supported-in-this-environment") {
-      await signInWithRedirect(auth, saglayici);
-    }
-    throw e;
-  }
+  hazirlik ??= auth.authStateReady().then(() => getRedirectResult(auth).then(() => {}, () => {}));
+  return hazirlik;
+}
+export function kullanici(): { uid: string; ad: string } | null {
+  const u = getAuth(baslat().app).currentUser;
+  return u ? { uid: u.uid, ad: u.displayName ?? "Oyuncu" } : null;
+}
+export function kullaniciDinle(cb: (k: { uid: string; ad: string } | null) => void): () => void {
+  return onAuthStateChanged(getAuth(baslat().app), (u) => cb(u ? { uid: u.uid, ad: u.displayName ?? "Oyuncu" } : null));
+}
+/** Dokunuşun içinde, önünde hiçbir await olmadan çağrılmalı. */
+export async function popupGiris(): Promise<{ uid: string; ad: string }> {
+  const auth = getAuth(baslat().app);
+  const s = await signInWithPopup(auth, new GoogleAuthProvider());
+  return { uid: s.user.uid, ad: s.user.displayName ?? "Oyuncu" };
+}
+export function yonlendirGiris(): Promise<never> {
+  return signInWithRedirect(getAuth(baslat().app), new GoogleAuthProvider());
+}
+
+/** Girişli kullanıcıyı verir; girişli değilse "auth/giris-gerekli" hatası atar. */
+export async function girisYap(): Promise<{ uid: string; ad: string }> {
+  await girisHazirla();
+  const k = kullanici();
+  if (k) return k;
+  throw Object.assign(new Error("Önce Google ile giriş yap"), { code: "auth/giris-gerekli" });
 }
 
 export function firestoreDepo(kod: string): OdaDepo {

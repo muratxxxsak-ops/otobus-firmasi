@@ -4,7 +4,8 @@
     adaylar, applyCommand, seferOzeti, otobusDurumu, bakimBilgisi, botlariKur, calisanlar, firmaDegeri, createWorld, durakSaatleri, seferEki, formatZaman, segmentler, giseTahmini, otobusFiyati, otobusMusaitlik,
     step, subeFiyati, Oda, krediLimiti, kontrolAdedi, hisseDegeri, type Command, type SpeedRule, type World,
   } from "@otobus/sim-core";
-  import { baglan, baglantiHatasi, kodDuzelt, odaBilgisi, odaBilgisiYaz, yeniKod, yerelMod } from "./cok/baglanti";
+  import { baglan, baglantiHatasi, bekleyenIs, bekleyenIsYaz, kodDuzelt, odaBilgisi, odaBilgisiYaz, yeniKod, yerelMod, type BekleyenIs } from "./cok/baglanti";
+  import { onMount } from "svelte";
   import MapView from "./MapView.svelte";
   import { kaydet, sil, yukle } from "./save";
   import { SURUM } from "./surum";
@@ -117,6 +118,44 @@
   let benimHizim = $state(1);
   let kodGoster = $state(false);
   const kayitliOda = odaBilgisi();
+  // Google girişi: Firebase açılışta hazırlanır ki dokununca giriş penceresi hemen açılsın (iPhone Safari şartı)
+  type FsMod = typeof import("./cok/firestore");
+  let fsMod: FsMod | null = $state.raw(null);
+  let girisli: { uid: string; ad: string } | null = $state(null);
+  onMount(() => {
+    if (yerelMod()) return;
+    import("./cok/firestore").then(async (m) => {
+      fsMod = m;
+      await m.girisHazirla();
+      girisli = m.kullanici();
+      m.kullaniciDinle((k) => (girisli = k));
+      // Yönlendirmeyle girişten dönüldüyse yarım kalan işi sürdür
+      const b = bekleyenIs();
+      bekleyenIsYaz(null);
+      if (b && !girisli) { mesaj = "Google girişi tamamlanamadı. Tekrar dokun; giriş penceresi açılınca hesabını seç."; mesajTuru = "hata"; }
+      if (!b || !girisli || world) return;
+      if (b.tur === "kur") {
+        baslangicModu = "kur";
+        firmaAdi = b.firmaAdi ?? firmaAdi; ilkSube = b.ilkSube ?? ilkSube; botSayisi = b.botSayisi ?? botSayisi; botZorluk = b.botZorluk ?? botZorluk;
+        odaKur();
+      } else if (b.kod) { baslangicModu = "katil"; katilKod = b.kod; odayaKatil(b.kod); }
+    }).catch(() => {});
+  });
+  /** Girişli değilse önce Google girişi (dokunuşun içinde, beklemeden), sonra işi yapar. */
+  function girisleSonra(is: BekleyenIs, sonra: () => void) {
+    if (yerelMod() || girisli) { sonra(); return; }
+    if (!fsMod) { mesaj = "Giriş hazırlanıyor, bir saniye sonra tekrar dokun."; mesajTuru = "bilgi"; return; }
+    const m = fsMod;
+    bekleyenIsYaz(is);
+    m.popupGiris().then((k) => { girisli = k; bekleyenIsYaz(null); sonra(); }).catch((e) => {
+      const kod = (e as { code?: string }).code ?? "";
+      if (kod.includes("popup-blocked") || kod.includes("operation-not-supported")) { m.yonlendirGiris().catch(() => {}); return; }
+      bekleyenIsYaz(null);
+      mesaj = baglantiHatasi(e); mesajTuru = "hata";
+    });
+  }
+  const odaKurTikla = () => girisleSonra({ tur: "kur", firmaAdi, ilkSube, botSayisi, botZorluk }, odaKur);
+  const katilTikla = (kod: string) => girisleSonra({ tur: "katil", kod: kodDuzelt(kod) }, () => odayaKatil(kod));
   const benimId = $derived.by(() => { surum; return oda ? (oda.firmam?.id ?? "") : (world?.firmalar.find((f) => f.insan)?.id ?? ""); });
   const oyuncular = $derived.by(() => { surum; return oda ? oda.oyuncuListesi() : []; });
   const etkinHiz = $derived.by(() => { surum; return oda ? oda.hiz : hiz; });
@@ -328,7 +367,7 @@
   <main class="baslangic">
     <h1>Otobüs Firması</h1>
     {#if kayitliOda}
-      <button class="primary" disabled={baglaniyor} onclick={() => odayaKatil(kayitliOda.kod)}>{baglaniyor ? "Bağlanıyor…" : `Odaya geri dön (${kayitliOda.kod})`}</button>
+      <button class="primary" disabled={baglaniyor} onclick={() => katilTikla(kayitliOda.kod)}>{baglaniyor ? "Bağlanıyor…" : `Odaya geri dön (${kayitliOda.kod})`}</button>
     {/if}
     <div class="alt" role="tablist" aria-label="Oyun türü">
       {#each [["tek", "Tek başıma"], ["kur", "Oda kur"], ["katil", "Odaya katıl"]] as [k, ad]}
@@ -339,7 +378,7 @@
       <p>Kardeşinin kurduğu odanın 6 haneli kodunu yaz, sonra kendi firmanı kur. Google hesabınla giriş istenir.</p>
       <label>Oda kodu <input bind:value={katilKod} placeholder="Örnek: K7M2QX" maxlength="6" autocapitalize="characters" autocomplete="off" /></label>
       {@render firmaAlanlari()}
-      <button class="primary" disabled={baglaniyor} onclick={() => odayaKatil(katilKod)}>{baglaniyor ? "Bağlanıyor…" : "Odaya katıl"}</button>
+      <button class="primary" disabled={baglaniyor} onclick={() => katilTikla(katilKod)}>{baglaniyor ? "Bağlanıyor…" : "Odaya katıl"}</button>
     {:else}
       <p>{baslangicModu === "kur" ? "Odayı kur, çıkan kodu kardeşine gönder; o da \"Odaya katıl\" deyip kodu yazsın. Google hesabınla giriş istenir." : `Firmanı kur, ilk yazıhaneni seç. İlk yazıhane ücretsiz, kasanda ${tl(balance.baslangic.para)} var.`}</p>
       {@render firmaAlanlari()}
@@ -352,10 +391,13 @@
         </label>
       </div>
       {#if baslangicModu === "kur"}
-        <button class="primary" disabled={baglaniyor} onclick={odaKur}>{baglaniyor ? "Oda kuruluyor…" : "Odayı kur"}</button>
+        <button class="primary" disabled={baglaniyor} onclick={odaKurTikla}>{baglaniyor ? "Oda kuruluyor…" : "Odayı kur"}</button>
       {:else}
         <button class="primary" onclick={oyunuKur}>Oyuna başla</button>
       {/if}
+    {/if}
+    {#if baslangicModu !== "tek" && !yerelMod()}
+      <p class="ipucu">{girisli ? `Google ile girişli: ${girisli.ad}` : "Dokununca Google giriş penceresi açılır; hesabını seç, oda kendiliğinden kurulur."}</p>
     {/if}
     {#if mesaj}<p class={mesajTuru}>{mesaj}</p>{/if}
   </main>

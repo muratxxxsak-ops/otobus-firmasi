@@ -39,8 +39,19 @@ export async function baglan(kod: string): Promise<{ depo: OdaDepo; oid: string;
 export function baglantiHatasi(e: unknown): string {
   const kod = (e as { code?: string }).code ?? "";
   if (kod.includes("permission-denied")) return "Firebase izin vermedi: Firestore kurallarına oyun odaları eklenmeli (ayrıntı menüde).";
+  if (kod.includes("giris-gerekli")) return "Önce Google ile giriş yap.";
+  if (kod.includes("popup-blocked")) return "Safari giriş penceresini engelledi. Tekrar dokun; olmazsa Ayarlar > Safari > Açılır Pencereleri Engelle'yi kapat.";
   if (kod.includes("popup-closed") || kod.includes("cancelled-popup")) return "Google girişi kapatıldı. Tekrar dene.";
   if (kod.includes("unauthorized-domain")) return "Bu adres Firebase girişine izinli değil: Firebase konsolunda yetkili alan adlarına eklenmeli.";
   if (kod.includes("unavailable") || kod.includes("network")) return "İnternet bağlantısı yok gibi görünüyor.";
   return `Bağlantı kurulamadı (${kod || (e as Error)?.message || "bilinmeyen hata"})`;
+}
+
+/** Yönlendirmeyle girişe gidilirse yarım kalan işi (oda kur / katıl) dönüşte sürdürmek için. */
+export interface BekleyenIs { tur: "kur" | "katil"; firmaAdi?: string; ilkSube?: string; botSayisi?: number; botZorluk?: "kolay" | "orta" | "zor"; kod?: string }
+export function bekleyenIs(): BekleyenIs | null {
+  try { const s = localStorage.getItem("otobus-bekleyen"); return s ? (JSON.parse(s) as BekleyenIs) : null; } catch { return null; }
+}
+export function bekleyenIsYaz(b: BekleyenIs | null): void {
+  if (b) localStorage.setItem("otobus-bekleyen", JSON.stringify(b)); else localStorage.removeItem("otobus-bekleyen");
 }
