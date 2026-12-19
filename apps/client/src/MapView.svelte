@@ -111,10 +111,23 @@
     });
   }
 
+  let sonSehirAnahtari = "";
+  let sonHatAnahtari = "";
+
+  /** Telefonu yormamak için şehir ve hat katmanı sadece değişince, otobüsler her çeyrek saniyede güncellenir. */
   function guncelle() {
     if (!harita || !hazir) return;
-    (harita.getSource("sehirler") as GeoJSONSource | undefined)?.setData(sehirVerisi());
-    (harita.getSource("hatlar") as GeoJSONSource | undefined)?.setData(hatVerisi());
+    const f = world.firmalar.find((x) => x.id === firmaId);
+    const sehirAnahtari = `${f?.subeler.join(",")}|${secili.join(",")}`;
+    if (sehirAnahtari !== sonSehirAnahtari) {
+      sonSehirAnahtari = sehirAnahtari;
+      (harita.getSource("sehirler") as GeoJSONSource | undefined)?.setData(sehirVerisi());
+    }
+    const hatAnahtari = world.seferler.filter((t) => t.durum === "yolda").map((t) => t.id).join(",") + "|" + secili.join(",");
+    if (hatAnahtari !== sonHatAnahtari) {
+      sonHatAnahtari = hatAnahtari;
+      (harita.getSource("hatlar") as GeoJSONSource | undefined)?.setData(hatVerisi());
+    }
     (harita.getSource("otobusler") as GeoJSONSource | undefined)?.setData(otobusVerisi());
   }
 
@@ -129,11 +142,25 @@
     return en;
   }
 
+  /** Haritadaki yazılar Türkçe olsun; il merkezlerini bizim katmanımız gösterdiği için haritanın kendi şehir adları gizlenir. */
+  function turkcelestir(stil: StyleSpecification): StyleSpecification {
+    const gizle = new Set(["label_city", "label_city_capital", "label_state"]);
+    stil.layers = stil.layers
+      .filter((l) => !gizle.has(l.id))
+      .map((l) => {
+        if (l.type !== "symbol" || !l.layout || !("text-field" in l.layout)) return l;
+        const tf = JSON.stringify(l.layout["text-field"]);
+        if (!tf.includes("name")) return l;
+        return { ...l, layout: { ...l.layout, "text-field": ["coalesce", ["get", "name:tr"], ["get", "name:latin"], ["get", "name"]] } };
+      });
+    return stil;
+  }
+
   async function stilGetir(): Promise<StyleSpecification> {
     try {
       const r = await fetch(STIL_URL);
       if (!r.ok) throw new Error(String(r.status));
-      return (await r.json()) as StyleSpecification;
+      return turkcelestir((await r.json()) as StyleSpecification);
     } catch {
       return YEDEK_STIL;
     }
@@ -157,7 +184,13 @@
       m.touchZoomRotate.disableRotation();
       harita = m;
       (window as unknown as { __harita: maplibregl.Map }).__harita = m;
-      m.on("load", () => { katmanlariEkle(m); hazir = true; });
+      m.on("load", () => {
+        katmanlariEkle(m);
+        hazir = true;
+        (window as unknown as { __haritaHazir: boolean }).__haritaHazir = true;
+        // Telif yazısı küçük "i" düğmesi olarak kalsın, haritayı kapatmasın
+        kap.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+      });
       m.on("click", (e) => { const id = enYakinSehir(e.point.x, e.point.y); if (id) onSehir(id); });
     });
     const zamanlayici = setInterval(guncelle, 250);
@@ -181,5 +214,5 @@
   .kap { position: relative; width: 100%; height: 100%; }
   .harita { position: absolute; inset: 0; background: #dfe7ef; }
   .kontrol { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
-  .kontrol button { width: 52px; height: 52px; padding: 0; font-size: 28px; font-weight: 700; background: #f59e0b; color: #111827; border-color: #f59e0b; }
+  .kontrol button { width: 46px; height: 46px; padding: 0; font-size: 26px; font-weight: 700; background: #f59e0b; color: #111827; border-color: #f59e0b; }
 </style>

@@ -251,7 +251,7 @@
   .baslangic { padding: 24px; display: flex; flex-direction: column; gap: 14px; max-width: 480px; margin: auto; }
   label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: #94a3b8; flex: 1; }
   header { display: flex; justify-content: space-between; align-items: center; padding: calc(env(safe-area-inset-top) + 6px) 10px 6px; gap: 8px; background: #111827; }
-  .kasa { color: #fbbf24; font-weight: 600; }
+  .kasa { color: #fbbf24; font-weight: 600; white-space: nowrap; }
   .zaman { font-variant-numeric: tabular-nums; font-size: 14px; }
   .hizlar { display: flex; gap: 4px; }
   .hizlar button { padding: 0 8px; min-width: 40px; }

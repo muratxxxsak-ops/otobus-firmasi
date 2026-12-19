@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 
 /** Haritanın yüklenmesini bekler ve bir şehrin ekrandaki konumunu verir. */
 async function sehirNoktasi(page: Page, lon: number, lat: number) {
-  await page.waitForFunction(() => (window as any).__harita?.loaded() && (window as any).__harita.getLayer("sehirler"));
+  await page.waitForFunction(() => (window as any).__haritaHazir === true, null, { timeout: 30_000 });
   return page.evaluate(([lo, la]) => { const p = (window as any).__harita.project([lo, la]); return { x: p.x, y: p.y }; }, [lon, lat]);
 }
 async function zoom(page: Page): Promise<number> { return page.evaluate(() => (window as any).__harita.getZoom()); }
