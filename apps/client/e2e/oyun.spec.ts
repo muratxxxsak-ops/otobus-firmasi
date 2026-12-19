@@ -8,7 +8,7 @@ async function sehirNoktasi(page: Page, lon: number, lat: number) {
 }
 async function zoom(page: Page): Promise<number> { return page.evaluate(() => (window as any).__harita.getZoom()); }
 
-test.use({ ...devices["iPhone 13"], browserName: "chromium", launchOptions: { executablePath: "/usr/bin/google-chrome" } });
+test.use({ ...devices["iPhone 13"], browserName: "chromium", launchOptions: { executablePath: "/usr/bin/google-chrome", args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 
 test.setTimeout(90_000);
 test("firma kur, otobüs al, sefer aç, sefer tamamlanınca para gelsin", async ({ page }) => {
