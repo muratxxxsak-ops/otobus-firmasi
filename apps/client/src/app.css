@@ -1,0 +1,8 @@
+:root { color-scheme: dark; font-family: -apple-system, system-ui, sans-serif; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0f172a; color: #e2e8f0; overscroll-behavior: none; }
+#app { height: 100dvh; display: flex; flex-direction: column; }
+button { font: inherit; min-height: 44px; border-radius: 10px; border: 1px solid #334155; background: #1e293b; color: inherit; padding: 0 14px; }
+button.primary { background: #f59e0b; color: #111827; border-color: #f59e0b; font-weight: 600; }
+button:disabled { opacity: 0.4; }
+select, input { font: inherit; min-height: 44px; border-radius: 10px; border: 1px solid #334155; background: #0b1222; color: inherit; padding: 0 10px; width: 100%; }

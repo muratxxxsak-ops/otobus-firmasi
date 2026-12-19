@@ -9,3 +9,6 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run check
+      - run: npm run build -w @otobus/client
+      - run: npx playwright test
+        working-directory: apps/client
