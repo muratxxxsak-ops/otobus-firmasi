@@ -57,6 +57,10 @@ export interface Hat {
   tekrarBeklemeDk: number;
   aktif: boolean;
   tur: number;
+  /** Hattın biten seferlerinden toplamlar. */
+  yolcu?: number;
+  gelir?: number;
+  net?: number;
 }
 
 export interface GunOzeti {
@@ -188,6 +192,8 @@ export interface Trip {
   /** Her segmentte satılmış koltuk sayısı (kapasiteyi asla geçemez). */
   dolu: number[];
   biletler: Ticket[];
+  /** Sefer bitince bilet listesi kayıt küçük kalsın diye silinir, yerine sayılar kalır. */
+  ozet?: { bilet: number; yolcu: number };
   /** Yolculuk ilerlemesi. */
   segment: number;
   segmentIlerlemeKm: number;

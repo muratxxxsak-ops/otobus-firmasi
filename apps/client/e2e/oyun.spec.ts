@@ -161,9 +161,11 @@ test("personel al, hostes ata, eklenti tak, ikramlı sefer aç", async ({ page }
   // Personel: 3 şoförle başlanır, iş ilanından hostes alınır ve boştaki otobüse atanır
   await page.getByRole("button", { name: "Personel" }).click();
   await expect(page.getByText(/^3 çalışan/)).toBeVisible();
+  await page.getByRole("tab", { name: /İş ilanı/ }).click();
   const hostesKart = page.locator(".kart", { hasText: "Host/hostes" }).filter({ has: page.getByRole("button", { name: "İşe al" }) }).first();
   await hostesKart.getByRole("button", { name: "İşe al" }).click();
-  await expect(page.getByText(/^4 çalışan/)).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Çalışanlar (4)" })).toBeVisible();
+  await page.getByRole("tab", { name: /Çalışanlar/ }).click();
 
   // Filo: otobüsü aç, klima tak
   await page.getByRole("button", { name: "Filo" }).click();
@@ -222,7 +224,11 @@ test("gidiş-dönüş ve tekrarlı hat açılır, olay kartı seçilebilir", asy
   await expect(page.getByText(/Hat açıldı/)).toBeVisible();
   await page.getByRole("button", { name: "Seferler" }).click();
   await expect(page.getByText(/İstanbul ⇄ Konya/)).toBeVisible();
-  await expect(page.locator(".kart", { hasText: "Konya → İstanbul" })).toBeVisible();
+  const hatKarti = page.getByLabel("Tekrarlı hat");
+  await expect(hatKarti.locator(".kart", { hasText: "Konya → İstanbul" })).toBeVisible();
+  await expect(hatKarti.locator(".kart", { hasText: "İstanbul → Konya" })).toContainText(/Kalkış Gün 1, \d\d:\d\d · tahmini varış Gün/);
+  await expect(hatKarti.locator(".kart", { hasText: "İstanbul → Konya" })).toContainText(/bilet [\d.]+ ₺/);
+  await hatKarti.screenshot({ path: "e2e/sonuc-hat-kart.png" });
 
   // Olay kartı: kaydı düzenleyip yoldaki sefere kart ekle
   await page.evaluate(() => {

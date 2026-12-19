@@ -737,6 +737,14 @@ function seferBitir(w: World, t: Trip, f: Company): void {
   f.tasinanYolcu += t.biletler.filter((x) => !x.gelmeyecek).length;
   puanIsle(w, f, t, otobus(w, t.otobusId)!);
   seferGorevleri(w, f, t);
+  const h = t.hatId ? f.hatlar.find((x) => x.id === t.hatId) : undefined;
+  if (h) {
+    h.yolcu = (h.yolcu ?? 0) + t.biletler.filter((x) => !x.gelmeyecek).length;
+    h.gelir = (h.gelir ?? 0) + t.gelir;
+    h.net = (h.net ?? 0) + t.gelir - t.gider;
+  }
+  t.ozet = { bilet: t.biletler.length, yolcu: t.biletler.filter((x) => !x.gelmeyecek).length };
+  t.biletler = [];
 }
 
 function kalkis(w: World, t: Trip): void {
@@ -897,4 +905,14 @@ export function durakSaatleri(segmentKm: number[], hiz: SpeedRule, kalkisDk: num
     if (!son) saat += balance.filo.durakBeklemeDk;
   });
   return out;
+}
+
+/** Arayüz için sefer özeti: satılan bilet, kapasite, uçtan uca bilet fiyatı, varış saati. */
+export function seferOzeti(w: World, t: Trip): { bilet: number; kapasite: number; fiyat: number; varisDk: number } {
+  const b = otobus(w, t.otobusId);
+  const kapasite = b ? busType(b.tip).koltuk : 0;
+  const bilet = t.ozet?.bilet ?? t.biletler.length;
+  const fiyat = t.durum === "satista" || t.durum === "yolda" ? seferBiletFiyati(w, t, 0, t.duraklar.length - 1) : 0;
+  const varisDk = t.varisDk ?? Math.max(t.planlananVarisDk, w.dakika + (t.durum === "yolda" ? t.beklemeDk : 0));
+  return { bilet, kapasite, fiyat, varisDk };
 }
