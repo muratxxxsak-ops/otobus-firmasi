@@ -51,7 +51,7 @@ export function createWorld(tohum: number, sehirler: City[] = loadAllCities()): 
 }
 
 /** Eski sürüm kayıtlarını yeni sürüme taşır (eksik alanlar varsayılanla doldurulur). */
-export const KAYIT_SURUMU = 4;
+export const KAYIT_SURUMU = 5;
 
 export function kayitGoc(w: World): World {
   const v = w as unknown as { surum: number };
@@ -84,6 +84,8 @@ export function kayitGoc(w: World): World {
     f.gorevDegisti = false;
     if (f.insan) kaliciGorevler(w, f);
   }
+  // v5: plakalar
+  for (const b of w.otobusler) b.plaka ??= yeniPlaka(w, firma(w, b.firmaId)!, b.sehirId);
   w.surum = KAYIT_SURUMU as World["surum"];
   return w;
 }
@@ -136,7 +138,7 @@ export function sehir(w: World, id: string): City {
 // ---------------------------------------------------------------- komutlar
 
 export type Command =
-  | { tip: "firmaKur"; ad: string; insan: boolean; ilkSube: string }
+  | { tip: "firmaKur"; ad: string; insan: boolean; ilkSube: string; /** Çok oyunculuda firmanın sahibi olan oyuncu. */ sahip?: string }
   | { tip: "otobusAl"; firmaId: string; otobusTipi: BusTypeId; yakit: FuelType; ikinciEl: boolean; sehirId: string }
   | { tip: "subeAc"; firmaId: string; sehirId: string }
   | {
@@ -245,6 +247,10 @@ export function applyCommand(w: World, cmd: Command): Result {
         rozetler: [],
         gorevDegisti: false,
       };
+      if (cmd.sahip) {
+        if (w.firmalar.some((x) => x.sahip === cmd.sahip)) return hata("Bu oyuncunun zaten bir firması var");
+        f.sahip = cmd.sahip;
+      }
       w.firmalar.push(f);
       if (f.insan) ilkGorevler(w, f);
       for (let i = 0; i < balance.personel.baslangicSofor; i++) soforVer(w, f.id);
@@ -263,6 +269,7 @@ export function applyCommand(w: World, cmd: Command): Result {
       if (f.kasa < fiyat) return hata("Kasada yeterli para yok");
       const b: Bus = {
         id: yeniId(w, "B"),
+        plaka: yeniPlaka(w, f, cmd.sehirId),
         firmaId: f.id,
         tip: cmd.otobusTipi,
         yakit: cmd.yakit,
@@ -789,6 +796,8 @@ export function step(w: World): void {
     // 3 günden eski biten seferler arşivden düşer (listeler ve hesaplar hızlı kalsın)
     w.seferler = w.seferler.filter((t) => (t.durum !== "tamamlandi" && t.durum !== "iptal") || (t.varisDk ?? t.kalkisDk) > w.dakika - 3 * 1440);
   }
+  // Botların biten seferlerinden yalnızca son 10'u tutulur (kararları için yeter; kayıt küçük kalır).
+  if (w.dakika % 360 === 0) arsivBuda(w);
   botAdimi(w);
   kartZamanAsimi(w);
   for (const b of w.otobusler) {
@@ -915,4 +924,50 @@ export function seferOzeti(w: World, t: Trip): { bilet: number; kapasite: number
   const fiyat = t.durum === "satista" || t.durum === "yolda" ? seferBiletFiyati(w, t, 0, t.duraklar.length - 1) : 0;
   const varisDk = t.varisDk ?? Math.max(t.planlananVarisDk, w.dakika + (t.durum === "yolda" ? t.beklemeDk : 0));
   return { bilet, kapasite, fiyat, varisDk };
+}
+
+function arsivBuda(w: World): void {
+  const bot = new Set(w.firmalar.filter((f) => !f.insan).map((f) => f.id));
+  const sayac = new Map<string, number>();
+  const tut = new Set<Trip>();
+  for (let i = w.seferler.length - 1; i >= 0; i--) {
+    const t = w.seferler[i]!;
+    if (!bot.has(t.firmaId) || (t.durum !== "tamamlandi" && t.durum !== "iptal")) { tut.add(t); continue; }
+    const n = sayac.get(t.firmaId) ?? 0;
+    if (n < 10) tut.add(t);
+    sayac.set(t.firmaId, n + 1);
+  }
+  if (tut.size !== w.seferler.length) w.seferler = w.seferler.filter((t) => tut.has(t));
+}
+
+const HARF: Record<string, string> = { Ç: "C", Ğ: "G", İ: "I", Ö: "O", Ş: "S", Ü: "U" };
+/** Firma adının baş harfleri (en az 2, en fazla 3 harf). */
+export function firmaHarfleri(ad: string): string {
+  const harfler = ad.toLocaleUpperCase("tr").replace(/[ÇĞİÖŞÜ]/g, (h) => HARF[h] ?? h).replace(/[^A-Z ]/g, "").split(/\s+/).filter(Boolean);
+  let s = harfler.map((k) => k[0]).join("").slice(0, 3);
+  if (s.length < 2) s = (harfler[0] ?? "OT").slice(0, 2).padEnd(2, "X");
+  return s;
+}
+
+/** Yeni otobüs plakası: teslim şehrinin plaka kodu + firma harfleri + sıra numarası (ör. 34 KT 101). */
+export function yeniPlaka(w: World, f: Company, sehirId: string): string {
+  const kod = /^\d+$/.test(sehirId) ? sehirId.padStart(2, "0") : sehirId.slice(0, 2);
+  const harf = firmaHarfleri(f.ad);
+  const kullanilan = new Set(w.otobusler.map((b) => b.plaka));
+  for (let n = 101; ; n++) {
+    const p = `${kod} ${harf} ${n}`;
+    if (!kullanilan.has(p)) return p;
+  }
+}
+
+/** Otobüs şu an ne yapıyor? */
+export function otobusDurumu(w: World, b: Bus): "bakimda" | "yolda" | "planli" | "bosta" {
+  if (b.bakimBitisDk !== undefined) return "bakimda";
+  let planli = false;
+  for (const t of w.seferler) {
+    if (t.otobusId !== b.id) continue;
+    if (t.durum === "yolda") return "yolda";
+    if (t.durum === "satista") planli = true;
+  }
+  return planli ? "planli" : "bosta";
 }

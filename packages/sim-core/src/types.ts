@@ -16,6 +16,8 @@ export interface Company {
   id: string;
   ad: string;
   insan: boolean;
+  /** Çok oyunculuda firmayı yöneten oyuncunun kimliği. */
+  sahip?: string;
   kasa: number;
   ledger: Ledger;
   subeler: string[];
@@ -151,6 +153,8 @@ export interface Haber {
 
 export interface Bus {
   id: string;
+  /** Kolay okunur plaka, ör. "34 KT 101". */
+  plaka: string;
   firmaId: string;
   tip: BusTypeId;
   yakit: FuelType;
@@ -245,7 +249,7 @@ export interface CityEvent {
 }
 
 export interface World {
-  surum: 4;
+  surum: 5;
   tohum: number;
   rng: RngState;
   dakika: number;

@@ -283,3 +283,34 @@ test("görev listesi açılır, günlük görev değiştirilir", async ({ page }
   await expect(page.getByRole("button", { name: /Bu görevi değiştir/ })).toHaveCount(0);
   await page.screenshot({ path: "e2e/sonuc-gorev.png" });
 });
+
+test("otobüslerin plakası var, boştakiler ayrı görünür, boştaki otobüse sefer ayarlanır", async ({ page }) => {
+  const hatalar: string[] = [];
+  page.on("pageerror", (e) => hatalar.push(e.message));
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Kardeşler Turizm");
+  await page.locator("select").first().selectOption("34");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.getByRole("button", { name: "Satın al" }).click();
+  await page.getByRole("tab", { name: "Otobüs al" }).click();
+  await page.getByRole("button", { name: "Satın al" }).click();
+  await expect(page.getByRole("tab", { name: "Otobüslerim (2)" })).toBeVisible();
+  await expect(page.locator(".plaka").first()).toHaveText("34 KT 101");
+  await expect(page.getByRole("button", { name: "🟡 Boşta 2" })).toBeVisible();
+  // Birinciye sefer ayarla: Sefer aç ekranına geçer, otobüs ve kalkış şehri seçili gelir
+  await page.getByLabel("Otobüs 34 KT 101").getByRole("button", { name: /Sefer ayarla/ }).click();
+  await expect(page.locator(".duraklar")).toContainText("İstanbul");
+  await expect(page.locator("label", { hasText: "Otobüs" }).locator("select")).toHaveValue(/.+/);
+  await page.locator("div.harita").click({ position: await sehirNoktasi(page, 32.86, 39.93) });
+  await page.getByRole("button", { name: "Seferi aç" }).click();
+  await expect(page.getByText(/açıldı/)).toBeVisible();
+  await page.getByRole("button", { name: "Filo" }).click();
+  await expect(page.getByRole("button", { name: "🟡 Boşta 1" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "🟢 Çalışıyor 1" })).toBeVisible();
+  await page.getByRole("button", { name: "🟡 Boşta 1" }).click();
+  await expect(page.locator(".plaka")).toHaveText(["34 KT 102"]);
+  await page.screenshot({ path: "e2e/sonuc-filo.png" });
+  expect(hatalar).toEqual([]);
+});

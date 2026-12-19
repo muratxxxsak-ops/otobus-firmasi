@@ -1,7 +1,7 @@
 <script lang="ts">
   import { balance, busType, type BusTypeId, type FuelType, type IkramId } from "@otobus/data";
   import {
-    adaylar, applyCommand, seferOzeti, bakimBilgisi, botlariKur, calisanlar, firmaDegeri, createWorld, durakSaatleri, formatZaman, segmentler, giseTahmini, otobusFiyati, otobusMusaitlik,
+    adaylar, applyCommand, seferOzeti, otobusDurumu, bakimBilgisi, botlariKur, calisanlar, firmaDegeri, createWorld, durakSaatleri, formatZaman, segmentler, giseTahmini, otobusFiyati, otobusMusaitlik,
     step, subeFiyati, type Command, type SpeedRule, type World,
   } from "@otobus/sim-core";
   import MapView from "./MapView.svelte";
@@ -17,6 +17,16 @@
   let sekme: "sefer" | "filo" | "personel" | "sube" | "seferler" | "kasa" | "gorev" | "menu" = $state("sefer");
   let acikOtobus = $state("");
   let altFilo: "liste" | "al" = $state("liste");
+  let filoFiltre: "hepsi" | "bosta" | "calisiyor" | "bakimda" = $state("hepsi");
+  const HAL: Record<string, [string, string]> = { bosta: ["🟡", "Boşta"], planli: ["🔵", "Sefer bekliyor"], yolda: ["🟢", "Yolda"], bakimda: ["🔧", "Bakımda"] };
+  const plakasi = (id: string) => world?.otobusler.find((b) => b.id === id)?.plaka ?? id;
+  function seferAyarla(b: { id: string; sehirId: string }) {
+    seciliOtobus = b.id;
+    duraklar = [b.sehirId];
+    sekme = "sefer";
+    mesaj = "Otobüs seçildi, kalkış şehri otobüsün bulunduğu yer. Şimdi haritada varış şehrine dokun.";
+    mesajTuru = "bilgi";
+  }
   let altPersonel: "calisan" | "ilan" = $state("calisan");
   let altSeferler: "aktif" | "gecmis" = $state("aktif");
   let ikram: IkramId = $state("su");
@@ -62,7 +72,7 @@
   // Dünya yerinde değiştiği için her türetilmiş değer yeni bir kopya döndürür; yoksa Svelte değişikliği görmez.
   const ben = $derived.by(() => { surum; const f = world?.firmalar.find((x) => x.id === benimId); return f ? { ...f, ledger: { ...f.ledger, toplam: { ...f.ledger.toplam } } } : undefined; });
   const seferlerim = $derived.by(() => { surum; const w = world; return w ? w.seferler.filter((t) => t.firmaId === benimId).reverse().slice(0, 40).map((t) => ({ ...t, ...seferOzeti(w, t) })) : []; });
-  const otobuslerim = $derived.by(() => { surum; return (world?.otobusler.filter((b) => b.firmaId === benimId) ?? []).map((b) => ({ ...b })); });
+  const otobuslerim = $derived.by(() => { surum; const w = world; return w ? w.otobusler.filter((b) => b.firmaId === benimId).map((b) => ({ ...b, hal: otobusDurumu(w, b) })) : []; });
   const personelim = $derived.by(() => { surum; return world ? calisanlar(world, benimId).map((p) => ({ ...p })) : []; });
   const ilan = $derived.by(() => { surum; return world ? adaylar(world).map((p) => ({ ...p })).sort((a, b) => b.yildiz - a.yildiz) : []; });
   const haberler = $derived.by(() => { surum; return (world?.haberler ?? []).slice(0, 6).map((h) => ({ ...h })); });
@@ -224,7 +234,7 @@
 
   <nav>
     {#each [["sefer", "🗺️", "Sefer aç"], ["seferler", "🎫", "Seferler"], ["filo", "🚌", "Filo"], ["personel", "👥", "Personel"], ["sube", "🏢", "Şubeler"], ["kasa", "💰", "Kasa"]] as [k, ikon, ad]}
-      <button class:aktif={sekme === k} aria-label={ad} onclick={() => { sekme = k as typeof sekme; if (k === "filo" && otobuslerim.length === 0) altFilo = "al"; }}><span aria-hidden="true">{ikon}</span> {ad}</button>
+      <button class:aktif={sekme === k} aria-label={ad} onclick={() => { sekme = k as typeof sekme; mesaj = ""; if (k === "filo" && otobuslerim.length === 0) altFilo = "al"; }}><span aria-hidden="true">{ikon}</span> {ad}</button>
     {/each}
   </nav>
 
@@ -252,7 +262,7 @@
         <select bind:value={seciliOtobus}>
           <option value="">Seç</option>
           {#each uygunOtobusler as b}
-            <option value={b.id}>{b.id} · {busType(b.tip).ad} · {world.sehirler[otobusMusaitlik(world, b).sehirId]?.ad}{b.soforId ? "" : " · şoför yok"}</option>
+            <option value={b.id}>{b.plaka} · {busType(b.tip).ad} · {world.sehirler[otobusMusaitlik(world, b).sehirId]?.ad} · {HAL[b.hal]![1].toLocaleLowerCase("tr")}{b.soforId ? "" : " · şoför yok"}</option>
           {/each}
         </select>
       </label>
@@ -336,7 +346,7 @@
       {#each hatlarim as h (h.id)}
         <div class="kart hat" aria-label="Tekrarlı hat">
           <strong>🔁 {h.duraklar.map((id) => world!.sehirler[id]!.ad).join(" ⇄ ")}</strong>
-          <span>Tekrarlı hat · {h.otobusId} · {h.tur}. tur</span>
+          <span>Tekrarlı hat · <span class="plaka">{plakasi(h.otobusId)}</span> · {h.tur}. tur</span>
           <span>Şimdiye kadar: {h.yolcu ?? 0} yolcu · gelir {tl(h.gelir ?? 0)} · kâr {tl(h.net ?? 0)}</span>
           {#each seferlerim.filter((t) => t.hatId === h.id && (t.durum === "satista" || t.durum === "yolda")).reverse() as t (t.id)}
             {@render seferKarti(t)}
@@ -356,14 +366,21 @@
     {:else if sekme === "filo"}
       {@render alt([["liste", `Otobüslerim (${otobuslerim.length})`], ["al", "Otobüs al"]], altFilo, (v) => (altFilo = v))}
       {#if altFilo === "liste"}
+      {@const say = (h: string[]) => otobuslerim.filter((b) => h.includes(b.hal)).length}
+      <div class="filtre" role="group" aria-label="Otobüs durumu">
+        {#each [["hepsi", `Hepsi ${otobuslerim.length}`], ["bosta", `🟡 Boşta ${say(["bosta"])}`], ["calisiyor", `🟢 Çalışıyor ${say(["yolda", "planli"])}`], ["bakimda", `🔧 Bakımda ${say(["bakimda"])}`]] as [k, ad]}
+          <button class:aktif={filoFiltre === k} onclick={() => (filoFiltre = k as typeof filoFiltre)}>{ad}</button>
+        {/each}
+      </div>
       <p class="ipucu">{otobuslerim.length} / {balance.filo.maxOtobus} otobüs. Ayrıntı, bakım ve eklenti için otobüse dokun.</p>
-      {#each otobuslerim as b (b.id)}
+      {#each otobuslerim.filter((b) => filoFiltre === "hepsi" || (filoFiltre === "bosta" && b.hal === "bosta") || (filoFiltre === "calisiyor" && (b.hal === "yolda" || b.hal === "planli")) || (filoFiltre === "bakimda" && b.hal === "bakimda")) as b (b.id)}
         {@const bk = bakimBilgisi(b)}
-        <div class="kart">
+        <div class="kart" aria-label={`Otobüs ${b.plaka}`}>
           <button class="kart-baslik" onclick={() => (acikOtobus = acikOtobus === b.id ? "" : b.id)}>
-            <strong>{b.id} · {busType(b.tip).ad}</strong>
-            <span>{b.bakimBitisDk ? `Bakımda, ${formatZaman(b.bakimBitisDk)} biter` : `durum %${Math.round(b.durum)}`} · {world.sehirler[b.sehirId]?.ad}</span>
+            <strong><span class="plaka">{b.plaka}</span> {busType(b.tip).ad}</strong>
+            <span>{HAL[b.hal]![0]} {b.hal === "bakimda" && b.bakimBitisDk ? `Bakımda, ${formatZaman(b.bakimBitisDk)} biter` : HAL[b.hal]![1]} · {world.sehirler[b.sehirId]?.ad} · durum %{Math.round(b.durum)}</span>
           </button>
+          {#if b.hal === "bosta"}<button class="primary" onclick={() => seferAyarla(b)}>Sefer ayarla ({world.sehirler[b.sehirId]?.ad} çıkışlı)</button>{/if}
           <span>{b.yakit} · {Math.round(b.toplamKm).toLocaleString("tr-TR")} km · şoför {kisi(b.soforId)?.ad ?? "yok"} · host {kisi(b.hostesId)?.ad ?? "yok"}</span>
           {#if b.eklentiler.length}<span>Eklentiler: {b.eklentiler.map((e) => balance.eklentiler.find((x) => x.id === e)?.ad).join(", ")}</span>{/if}
           {#if acikOtobus === b.id}
@@ -405,7 +422,7 @@
           <div class="satir">
             <select value={p.otobusId ?? ""} onchange={(e) => komut({ tip: "personelAta", firmaId: benimId, personelId: p.id, otobusId: (e.currentTarget as HTMLSelectElement).value || null })}>
               <option value="">Boşta</option>
-              {#each otobuslerim as b}<option value={b.id}>{b.id} · {busType(b.tip).ad}</option>{/each}
+              {#each otobuslerim as b}<option value={b.id}>{b.plaka} · {busType(b.tip).ad}</option>{/each}
             </select>
             <button onclick={() => komut({ tip: "personelZam", firmaId: benimId, personelId: p.id })}>Zam yap</button>
             <button onclick={() => komut({ tip: "personelCikar", firmaId: benimId, personelId: p.id })}>Çıkar</button>
@@ -510,6 +527,9 @@
   .harita { flex: 1 1 45%; min-height: 200px; }
   nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 6px; background: #111827; }
   nav button { min-height: 38px; padding: 4px 6px; font-size: 14px; white-space: nowrap; }
+  .plaka { display: inline-block; padding: 0 6px; border: 2px solid #1e3a8a; border-left-width: 8px; border-radius: 4px; background: #f8fafc; color: #0f172a; font-family: ui-monospace, monospace; font-weight: 700; font-size: 13px; letter-spacing: 0.5px; }
+  .filtre { display: flex; flex-wrap: wrap; gap: 4px; }
+  .filtre button { flex: 1 0 auto; min-height: 32px; font-size: 13px; padding: 2px 8px; }
   .alt { display: flex; gap: 4px; padding: 3px; background: #0f172a; border-radius: 10px; }
   .alt button { flex: 1; min-height: 34px; font-size: 14px; background: transparent; border: none; }
   .alt button.aktif { background: #334155; color: #fff; }
