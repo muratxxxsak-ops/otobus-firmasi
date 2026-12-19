@@ -31,3 +31,4 @@ npm run check   # tip denetimi + bütün testler
 - [x] Aşama 7: görevler ve ödüller (günlük, hat, personel, başarım, bölge koleksiyonları ve unvanlar; ödül üst sınırı günlük biletin %15'i)
 - [x] Aşama 8: çok oyunculu (oda kodu, iki telefon, Firestore ile eşitleme, kurucu çıkınca devralma, ikisi de isterse duraklatma)
 - [x] Aşama 9: borsa (saatlik fiyat, %1 komisyon, temettü), banka kredisi ve faiz, firma satın alma (%51), iflas, şube satışı ve kapatma, kardeşler arası teklifler
+- [x] Aşama 10: yurt dışı seferleri (ülke izni, sınır kapısında bekleme, bayram yoğunluğu, sınırda kimlik kontrolü mini oyunu, evrak memuru, Bakü-Kazakistan Hazar feribotu)

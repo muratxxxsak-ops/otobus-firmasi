@@ -14,3 +14,4 @@ export * from "./bot.js";
 export * from "./gorev.js";
 export * from "./oda.js";
 export * from "./borsa.js";
+export * from "./sinir.js";

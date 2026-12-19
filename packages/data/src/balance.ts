@@ -5,7 +5,7 @@
 export type BusTypeId = "2+2" | "2+1" | "1+1" | "cift-katli";
 export type FuelType = "dizel" | "lpg" | "benzin";
 export type TripKind = "direkt" | "ekspres" | "normal";
-export type PersonelRol = "sofor" | "hostes";
+export type PersonelRol = "sofor" | "hostes" | "evrak";
 export type IkramId = "yok" | "su" | "sicak" | "yemek";
 export type EklentiId = "klima" | "ekran" | "wifi" | "usb" | "muzik" | "diz" | "hgs" | "takograf" | "gps";
 
@@ -57,6 +57,24 @@ export const balance = {
     maxSapma: 0.15,
     tekHaberMaxEtki: 0.06,
   } satisfies Record<FuelType, unknown> & { maxSapma: number; tekHaberMaxEtki: number },
+  yurtDisi: {
+    /** Her ülke için tek seferlik uluslararası sefer izni. */
+    izinUcreti: 25_000,
+    /** Türkiye sınır kapısında bekleme (dk); bayramda x1,5. */
+    kapiBeklemeMin: 60, kapiBeklemeMax: 240, bayramCarpani: 1.5,
+    /** İki yabancı ülke arasındaki sınırda bekleme. */
+    abBeklemeMin: 20, abBeklemeMax: 60,
+    /** Hazar feribotu (Bakü-Aktau): otobüs başı ücret ve geçiş süresi. */
+    feribotUcreti: 15_000, feribotSuresiDk: 1200,
+    /** Kimlik kontrolü: gösterilen yolcu, en fazla sorunlu yolcu, kaçırılan sorunlu yolcu cezası ve bekletme. */
+    kontrolYolcu: 6, sorunluMax: 3, kacirmaCeza: 12_000, kacirmaBeklemeDk: 60,
+    /** Gerçek yolcuyu reddetmek: bilet iadesi ve puan kaybı. */
+    yanlisRedPuan: 0.05,
+    /** Evrak memurunun hata oranı (yıldız 1 -> 5). Memur yoksa bot firmaların hata oranı. */
+    evrakHata: [0, 0.15, 0.11, 0.08, 0.05, 0.02], botHata: 0.08,
+    /** Vize isteyen ülkeler (oyun kuralı: Schengen). */
+    vizeli: ["Bulgaristan", "Yunanistan", "Romanya"],
+  },
   borsa: { hisseSayisi: 1_000_000, kurucuPayi: 0.6, kontrolPayi: 0.51, komisyon: 0.01, satisBeklemeDk: 60, temettuOrani: 0.1, havaMin: 0.7, havaMax: 1.3, botSatisPrimi: 0.2, gecmisSaat: 72 },
   kredi: { limitOrani: 0.5, gunlukFaiz: 0.02 },
   iflas: { sureDk: 1440, satinAlinanKasaPayi: 0.5 },
@@ -93,7 +111,7 @@ export const balance = {
   },
   personel: {
     /** Günlük maaş, yıldıza göre (indeks = yıldız). Her oyun günü 00:00'da ödenir. */
-    maas: { sofor: [0, 1200, 1600, 2100, 2700, 3400], hostes: [0, 800, 1050, 1350, 1700, 2100] },
+    maas: { sofor: [0, 1200, 1600, 2100, 2700, 3400], hostes: [0, 800, 1050, 1350, 1700, 2100], evrak: [0, 900, 1150, 1450, 1800, 2200] },
     /** Yeni firmaya verilen ilk şoförler. */
     baslangicSofor: 3,
     baslangicSoforYildiz: 2,

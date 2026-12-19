@@ -1,7 +1,7 @@
 <script lang="ts">
   import { balance, busType, type BusTypeId, type FuelType, type IkramId } from "@otobus/data";
   import {
-    adaylar, applyCommand, seferOzeti, otobusDurumu, bakimBilgisi, botlariKur, calisanlar, firmaDegeri, createWorld, durakSaatleri, formatZaman, segmentler, giseTahmini, otobusFiyati, otobusMusaitlik,
+    adaylar, applyCommand, seferOzeti, otobusDurumu, bakimBilgisi, botlariKur, calisanlar, firmaDegeri, createWorld, durakSaatleri, seferEki, formatZaman, segmentler, giseTahmini, otobusFiyati, otobusMusaitlik,
     step, subeFiyati, Oda, krediLimiti, kontrolAdedi, hisseDegeri, type Command, type SpeedRule, type World,
   } from "@otobus/sim-core";
   import { baglan, baglantiHatasi, kodDuzelt, odaBilgisi, odaBilgisiYaz, yeniKod, yerelMod } from "./cok/baglanti";
@@ -20,7 +20,7 @@
   let altFilo: "liste" | "al" = $state("liste");
   let filoFiltre: "hepsi" | "bosta" | "calisiyor" | "bakimda" | "ekipsiz" = $state("hepsi");
   let personelFiltre: "hepsi" | "bosta" | "gorevde" = $state("hepsi");
-  const ROL = (r: string) => (r === "sofor" ? "Şoför" : "Host/hostes");
+  const ROL = (r: string) => (r === "sofor" ? "Şoför" : r === "evrak" ? "Evrak memuru" : "Host/hostes");
   function personelAta(personelId: string, otobusId: string | null) {
     komut({ tip: "personelAta", firmaId: benimId, personelId, otobusId });
   }
@@ -40,6 +40,9 @@
   let donusBekleme = $state(30);
   let tekrarBekleme = $state(60);
   let acenteSehir = $state("");
+  let sinirRed: number[] = $state([]);
+  let sonKomutId = "";
+  let izinUlke = $state("");
   let acikHisse = $state("");
   let hisseAdet = $state(10_000);
   let satisSehir = $state("");
@@ -211,6 +214,7 @@
     if (!world) return false;
     if (oda) { oda.gonder(c); mesaj = ""; return true; }
     const r = applyCommand(world, c);
+    sonKomutId = r.ok ? (r.id ?? "") : "";
     mesaj = r.ok ? (r.id === "bekliyor" ? "Otobüs yolda: çalışan otobüs şehre varınca binecek, sefer iptal olmaz." : "") : r.hata;
     mesajTuru = r.ok ? "bilgi" : "hata";
     surum++;
@@ -258,10 +262,10 @@
     surum;
     if (!world || duraklar.length < 2) return null;
     const seg = segmentler(world, duraklar);
-    const gidis = durakSaatleri(seg, hizKurali, kalkisDakikasi());
+    const gidis = durakSaatleri(seg, hizKurali, kalkisDakikasi(), seferEki(world, duraklar, seg));
     const varis = gidis[gidis.length - 1]!.varisDk;
     const donusKalkis = varis + donusBekleme;
-    const donus = durakSaatleri([...seg].reverse(), hizKurali, donusKalkis);
+    const donus = durakSaatleri([...seg].reverse(), hizKurali, donusKalkis, seferEki(world, [...duraklar].reverse(), [...seg].reverse()));
     return { gidis, varis, donus, donusDuraklar: [...duraklar].reverse() };
   });
   const saatYaz = (dk: number) => formatZaman(dk).replace("Gün ", "G").replace(",", "");
@@ -279,8 +283,15 @@
 
   function sehreDokun(id: string) {
     if (sekme !== "sefer") { sekme = "sefer"; }
-    if (duraklar.includes(id)) duraklar = duraklar.filter((x) => x !== id);
-    else duraklar = [...duraklar, id];
+    if (duraklar.includes(id)) { duraklar = duraklar.filter((x) => x !== id); return; }
+    const c = world?.sehirler[id], son = world?.sehirler[duraklar[duraklar.length - 1] ?? ""];
+    // Kazakistan'a karayolu yok: önceki durak Bakü ya da Kazakistan değilse Bakü otomatik eklenir (feribot)
+    if (c?.feribot && son && !son.feribot && son.id !== "BAK" && !duraklar.includes("BAK")) {
+      duraklar = [...duraklar, "BAK", id];
+      mesaj = "Kazakistan'a Bakü'den Hazar feribotuyla gidilir, Bakü ara durak olarak eklendi."; mesajTuru = "bilgi";
+      return;
+    }
+    duraklar = [...duraklar, id];
   }
 
   function seferAc() {
@@ -394,11 +405,27 @@
       <div class="olay-karti" role="dialog" aria-label={k.baslik}>
         <strong>{k.baslik}</strong>
         <p>{k.metin}</p>
+        {#if k.sinir}
+          <p class="ipucu">Bugün {k.sinir.bugun} · {k.sinir.ulke} {(["Bulgaristan", "Yunanistan", "Romanya"].includes(k.sinir.ulke)) ? "vize ister" : "vize istemez"}. Sorunlu gördüğün yolcuya dokunup reddet.</p>
+          <div class="yolcular">
+            {#each k.sinir.yolcular as y, i}
+              <button class="yolcu" class:red={sinirRed.includes(i)} aria-pressed={sinirRed.includes(i)} aria-label={`Yolcu ${y.biletAdi}`} onclick={() => (sinirRed = sinirRed.includes(i) ? sinirRed.filter((x) => x !== i) : [...sinirRed, i])}>
+                <span class="yuzler"><span title="Yüz">{y.foto}</span><span title="Belgedeki fotoğraf">🪪{y.belgeFoto}</span></span>
+                <span><b>Bilet:</b> {y.biletAdi}</span>
+                <span><b>Pasaport:</b> {y.ad} · {y.dogum}</span>
+                <span><b>Geçerlilik:</b> {y.pasaportBitis} · <b>Vize:</b> {y.vize === "var" ? "var" : y.vize === "yok" ? "yok" : "gerekmez"}</span>
+                <span class="karar">{sinirRed.includes(i) ? "⛔ Reddedilecek" : "✅ Geçecek"}</span>
+              </button>
+            {/each}
+          </div>
+          <button class="primary" onclick={() => { if (komut({ tip: "sinirKontrol", firmaId: benimId, kartId: k.id, reddedilen: sinirRed }) && !oda) { mesaj = sonKomutId === "hatasiz" ? "Kontrol hatasız geçti 👏" : "Kontrolde hata oldu: ayrıntılar seferin olaylarında."; mesajTuru = sonKomutId === "hatasiz" ? "bilgi" : "hata"; } sinirRed = []; }}>Kararı onayla ({sinirRed.length} red)</button>
+        {:else}
         {#each k.secenekler as s}
           <button class:primary={s.id === k.varsayilan} onclick={() => komut({ tip: "kartSec", firmaId: benimId, kartId: k.id, secenek: s.id })}>
             <span>{s.ad}</span><small>{s.aciklama}</small>
           </button>
         {/each}
+        {/if}
         <small class="ipucu">{(surum, Math.max(0, k.sonDk - world.dakika))} oyun dakikası içinde seçmezsen vurgulu seçenek uygulanır{kartlarim.length > 1 ? ` · ${kartlarim.length - 1} karar daha bekliyor` : ""}</small>
       </div>
     {/each}
@@ -600,35 +627,35 @@
       {@render alt([["calisan", `Çalışanlar (${personelim.length})`], ["ilan", `İş ilanı (${ilan.length})`]], altPersonel, (v) => (altPersonel = v))}
       {#if altPersonel === "calisan"}
       <p>{personelim.length} çalışan · günlük maaş toplamı {tl(personelim.reduce((s, p) => s + p.maas, 0))} (her gün 00:00'da ödenir)</p>
-      {@const bostaSay = personelim.filter((p) => !p.otobusId && !p.bekledigiOtobusId).length}
+      {@const bostaSay = personelim.filter((p) => p.rol !== "evrak" && !p.otobusId && !p.bekledigiOtobusId).length}
       <div class="filtre" role="group" aria-label="Çalışan durumu">
         {#each [["hepsi", `Hepsi ${personelim.length}`], ["bosta", `🟡 Boşta ${bostaSay}`], ["gorevde", `🚌 Otobüste ${personelim.length - bostaSay}`]] as [k, ad]}
           <button class:aktif={personelFiltre === k} onclick={() => (personelFiltre = k as typeof personelFiltre)}>{ad}</button>
         {/each}
       </div>
-      {#each personelim.filter((p) => personelFiltre === "hepsi" || (personelFiltre === "bosta") === (!p.otobusId && !p.bekledigiOtobusId)) as p (p.id)}
+      {#each personelim.filter((p) => personelFiltre === "hepsi" || (personelFiltre === "bosta") === (p.rol !== "evrak" && !p.otobusId && !p.bekledigiOtobusId)) as p (p.id)}
         <div class="kart" aria-label={`Çalışan ${p.ad}`}>
           <strong>{p.ad} · {ROL(p.rol)} <span class="puan">{yildiz(p.yildiz)}</span></strong>
-          <span>{#if p.bekledigiOtobusId}⏳ {p.bekledigiOtobusId === "-" ? "Otobüsten inecek" : `${plakasi(p.bekledigiOtobusId)} otobüsünü bekliyor`} (otobüs varınca){:else if p.otobusId}🚌 <span class="plaka">{plakasi(p.otobusId)}</span>{:else}🟡 Boşta, bir otobüse ata{/if}</span>
+          <span>{#if p.rol === "evrak"}🛂 Merkezde, sınır kapılarındaki kimlik kontrollerini yapar{:else if p.bekledigiOtobusId}⏳ {p.bekledigiOtobusId === "-" ? "Otobüsten inecek" : `${plakasi(p.bekledigiOtobusId)} otobüsünü bekliyor`} (otobüs varınca){:else if p.otobusId}🚌 <span class="plaka">{plakasi(p.otobusId)}</span>{:else}🟡 Boşta, bir otobüse ata{/if}</span>
           <span>Maaş {tl(p.maas)}/gün · moral %{Math.round(p.moral)}{p.moral < 30 ? " · yorgun, istifa edebilir" : p.moral < 50 && p.yildiz >= 4 ? " · rakipler kapmak isteyebilir, zam yap" : ""}</span>
           <div class="satir">
-            <select aria-label="Otobüse ata" value={p.bekledigiOtobusId ?? p.otobusId ?? ""} onchange={(e) => personelAta(p.id, (e.currentTarget as HTMLSelectElement).value || null)}>
+            {#if p.rol !== "evrak"}<select aria-label="Otobüse ata" value={p.bekledigiOtobusId ?? p.otobusId ?? ""} onchange={(e) => personelAta(p.id, (e.currentTarget as HTMLSelectElement).value || null)}>
               <option value="">Boşta</option>
               {#each otobuslerim as b}
                 {@const yerinde = p.rol === "sofor" ? b.soforId : b.hostesId}
                 <option value={b.id}>{b.plaka} · {yerinde ? (yerinde === p.id ? "bu kişi" : `${ROL(p.rol).toLocaleLowerCase("tr")}: ${kisi(yerinde)?.ad}`) : `${ROL(p.rol).toLocaleLowerCase("tr")} yok ⚠️`}{b.hal === "yolda" ? " · yolda" : ""}</option>
               {/each}
-            </select>
+            </select>{/if}
             <button onclick={() => komut({ tip: "personelZam", firmaId: benimId, personelId: p.id })}>Zam yap</button>
             <button onclick={() => komut({ tip: "personelCikar", firmaId: benimId, personelId: p.id })}>Çıkar</button>
           </div>
         </div>
       {:else}<p>Bu grupta çalışan yok.</p>{/each}
       {:else}
-      <p class="ipucu">Tecrübeli şoför ve hostes yolcu memnuniyetini artırır ama maaşı yüksektir. Adayların yarısı her gün başka iş bulur.</p>
+      <p class="ipucu">Tecrübeli şoför ve hostes yolcu memnuniyetini artırır ama maaşı yüksektir. Evrak memuru yurt dışı seferlerinde sınırdaki kimlik kontrolünü senin yerine yapar. Adayların yarısı her gün başka iş bulur.</p>
       {#each ilan as p (p.id)}
         <div class="kart satir">
-          <span><strong>{p.ad}</strong><br />{p.rol === "sofor" ? "Şoför" : "Host/hostes"} <span class="puan">{yildiz(p.yildiz)}</span> · {tl(p.maas)}/gün</span>
+          <span><strong>{p.ad}</strong><br />{ROL(p.rol)} <span class="puan">{yildiz(p.yildiz)}</span> · {tl(p.maas)}/gün</span>
           <button onclick={() => komut({ tip: "personelAl", firmaId: benimId, personelId: p.id })}>İşe al</button>
         </div>
       {/each}
@@ -652,6 +679,16 @@
         </select>
       </label>
       <button class="primary" onclick={() => komut({ tip: "subeAc", firmaId: benimId, sehirId: teslimSehir })}>Şube aç</button>
+      <h3>Yurt dışı izinleri</h3>
+      <p class="ipucu">Yabancı bir ülkeye sefer açmak için o ülkenin uluslararası sefer izni gerekir ({tl(balance.yurtDisi.izinUcreti)}, bir kez alınır). Sınır kapılarında 1-4 saat beklenir, bayramlarda daha uzun.</p>
+      {#if ben?.izinler.length}<p>İzinler: {ben.izinler.join(", ")}</p>{/if}
+      <label>İzin al
+        <select bind:value={izinUlke}>
+          <option value="">Ülke seç</option>
+          {#each [...new Set(sehirListesi.filter((c) => c.yurtDisi).map((c) => c.ulke))].filter((u) => !ben?.izinler.includes(u)).sort((a, b) => a.localeCompare(b, "tr")) as u}<option value={u}>{u}</option>{/each}
+        </select>
+      </label>
+      <button disabled={!izinUlke} onclick={() => { if (komut({ tip: "izinAl", firmaId: benimId, ulke: izinUlke })) { mesaj = `${izinUlke} izni alındı.`; mesajTuru = "bilgi"; izinUlke = ""; } }}>İzni al</button>
       <h3>Acente</h3>
       <p class="ipucu">Şuben olmayan şehirde bilet sadece internetten satılır. {tl(balance.acente.kurulus)} ile yerel bir acenteyle anlaşırsan oradan kalkan seferlerin daha çok satar, acente her biletten %{Math.round(balance.acente.komisyon * 100)} komisyon alır.</p>
       {#if ben?.acenteler.length}<p>Acenteler: {ben.acenteler.map((id) => world!.sehirler[id]?.ad).join(", ")}</p>{/if}
@@ -873,6 +910,12 @@
   .olay-karti { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 5; background: #111827; border: 2px solid #f59e0b; border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
   .olay-karti button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; }
   .olay-karti button small { opacity: .8; }
+  .olay-karti:has(.yolcular) { max-height: 80%; overflow-y: auto; }
+  .yolcular { display: grid; gap: 6px; }
+  .yolcu { background: #1f2937; border: 1px solid #374151; font-size: 13px; }
+  .yolcu.red { background: #450a0a; border-color: #dc2626; }
+  .yolcu .yuzler { font-size: 26px; display: flex; gap: 14px; }
+  .yolcu .karar { font-weight: 600; }
   .bant { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(17, 24, 39, 0.85); color: #fde68a; font-size: 13px; overflow: hidden; white-space: nowrap; padding: 4px 0; pointer-events: none; }
   .kayan { display: inline-block; padding-left: 100%; animation: kay 40s linear infinite; }
   .kayan span { margin-right: 48px; }

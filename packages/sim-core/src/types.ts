@@ -55,6 +55,10 @@ export interface Company {
   borc: number;
   /** Kasa eksiye düştüğü dakika (1 gün süre tanınır). */
   eksiDk?: number;
+  /** Uluslararası sefer izni alınan ülkeler. */
+  izinler: string[];
+  /** Sınırda hatasız kontrol edilen kimlik sayısı. */
+  sinirDogru?: number;
 }
 
 /** Kardeşler arası teklif (şube ya da kurucu hissesi satışı). */
@@ -124,7 +128,7 @@ export interface Gorev {
   personelId?: string;
 }
 
-export type OlayTuru = "radar" | "polis" | "kaza" | "kapanma" | "ariza" | "mola" | "yolcu" | "hava";
+export type OlayTuru = "radar" | "polis" | "kaza" | "kapanma" | "ariza" | "mola" | "yolcu" | "hava" | "sinir";
 
 /** Oyuncudan karar bekleyen olay kartı. Süresi dolarsa varsayılan seçenekle kapanır. */
 export interface Kart {
@@ -137,6 +141,39 @@ export interface Kart {
   secenekler: { id: string; ad: string; aciklama: string }[];
   varsayilan: string;
   sonDk: number;
+  /** Sınır kapısında kimlik kontrolü kartı. */
+  sinir?: SinirKontrolu;
+}
+
+export interface SinirYolcu {
+  ad: string;
+  /** Bilet kaydındaki ad. */
+  biletAdi: string;
+  dogum: string;
+  pasaportBitis: string;
+  vize: "var" | "yok" | "gerekmez";
+  foto: string;
+  /** Pasaporttaki fotoğraf. */
+  belgeFoto: string;
+  /** Oyuncuya gösterilmez: sorunun türü. */
+  sorun?: "pasaport" | "vize" | "isim" | "sahte";
+}
+
+export interface SinirKontrolu {
+  kapi: string;
+  ulke: string;
+  bugun: string;
+  yolcular: SinirYolcu[];
+}
+
+export interface SinirNoktasi {
+  seg: number;
+  km: number;
+  tur: "kapi" | "ab";
+  kapi: string;
+  /** Girilen ülke. */
+  giris: string;
+  gecildi: boolean;
 }
 
 export interface HavaOlayi {
@@ -221,6 +258,9 @@ export interface Trip {
   /** Her segmentte satılmış koltuk sayısı (kapasiteyi asla geçemez). */
   dolu: number[];
   biletler: Ticket[];
+  /** Yurt dışı: sınır geçişleri ve Hazar feribotu segmentleri. */
+  sinirlar?: SinirNoktasi[];
+  feribotSeg?: number[];
   /** Sefer bitince bilet listesi kayıt küçük kalsın diye silinir, yerine sayılar kalır. */
   ozet?: { bilet: number; yolcu: number };
   /** Yolculuk ilerlemesi. */
@@ -274,7 +314,7 @@ export interface CityEvent {
 }
 
 export interface World {
-  surum: 6;
+  surum: 7;
   tohum: number;
   rng: RngState;
   dakika: number;

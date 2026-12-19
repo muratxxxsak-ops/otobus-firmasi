@@ -49,7 +49,8 @@ export function adaylariTamamla(w: World, yeniId: (onek: string) => string): voi
   const n = balance.personel.adaySayisi;
   while (adaylar(w).length < n) {
     const sofor = adaylar(w).filter((p) => p.rol === "sofor").length;
-    const rol: PersonelRol = sofor < Math.ceil((n * 2) / 3) ? "sofor" : "hostes";
+    const evrak = adaylar(w).filter((p) => p.rol === "evrak").length;
+    const rol: PersonelRol = sofor < Math.ceil((n * 2) / 3) ? "sofor" : evrak < 1 ? "evrak" : "hostes";
     w.personel.push(yeniPersonel(w, yeniId("P"), rol));
   }
 }

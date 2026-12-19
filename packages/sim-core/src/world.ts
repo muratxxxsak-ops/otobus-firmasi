@@ -10,6 +10,7 @@ import {
   adaylariTamamla, ekonomiAdimi, haberEkle, ikramMaliyeti, konforPuani, personelBul, personeliBirak, puanIsle, yeniPersonel,
 } from "./ekonomi.js";
 import { botAdimi, personelTransferi } from "./bot.js";
+import { feribotKuraliHatasi, feribotSegmentleri, feribotUcreti, gerekenIzinler, sinirEkSureleri, sinirGecisi, sinirKarari, sinirNoktalari } from "./sinir.js";
 import { BORSA_KOMUTLARI, borsaGunBasi, borsaKomutu, borsaSaatlik, hisseFiyatiHesapla, iflasKontrol, yeniHisse, type BorsaKomutu } from "./borsa.js";
 import { bosGun, gorevDegistir, gorevGunBasi, gorevleriGuncelle, gorevTopla, ilkGorevler, kaliciGorevler, seferGorevleri } from "./gorev.js";
 import { dakikaOlayi, havaEtkisi, havaUret, kartUygula, kartZamanAsimi, molaKontrol, olayBaslat, sigortaPrimi, surusBaglami } from "./olaylar.js";
@@ -53,7 +54,7 @@ export function createWorld(tohum: number, sehirler: City[] = loadAllCities()): 
 }
 
 /** Eski sürüm kayıtlarını yeni sürüme taşır (eksik alanlar varsayılanla doldurulur). */
-export const KAYIT_SURUMU = 6;
+export const KAYIT_SURUMU = 7;
 
 export function kayitGoc(w: World): World {
   const v = w as unknown as { surum: number };
@@ -97,6 +98,8 @@ export function kayitGoc(w: World): World {
     f.netGecmis = [];
     f.borc = 0;
   }
+  // v7: yurt dışı izinleri
+  for (const f of w.firmalar) f.izinler ??= [];
   for (const f of w.firmalar) if (!f.hisse.fiyat) { f.hisse.fiyat = hisseFiyatiHesapla(w, f); f.hisse.gecmis = [f.hisse.fiyat]; }
   w.surum = KAYIT_SURUMU as World["surum"];
   return w;
@@ -177,6 +180,8 @@ export type Command =
   | { tip: "eklentiTak"; firmaId: string; otobusId: string; eklenti: EklentiId }
   | { tip: "kartSec"; firmaId: string; kartId: string; secenek: string }
   | { tip: "sigortaSec"; firmaId: string; sigorta: "zorunlu" | "kasko" }
+  | { tip: "izinAl"; firmaId: string; ulke: string }
+  | { tip: "sinirKontrol"; firmaId: string; kartId: string; reddedilen: number[] }
   | BorsaKomutu;
 
 export type Result = { ok: true; id?: string; donusId?: string } | { ok: false; hata: string };
@@ -212,12 +217,23 @@ export function segmentler(w: World, duraklar: string[]): number[] {
 }
 
 /** Tahmini sefer süresi (dakika). */
-export function tahminiSureDk(segmentKm: number[], hiz: SpeedRule): number {
+/** Yurt dışı seferlerinde süreye eklenenler: segment başına sınır beklemesi ve feribot segmentleri. */
+export interface SureEki { ekDk?: number[]; feribot?: number[] }
+
+/** Bir seferin süre eki (sınır ve feribot). */
+export function seferEki(w: World, duraklar: string[], segmentKm = segmentler(w, duraklar)): SureEki {
+  return { ekDk: sinirEkSureleri(segmentKm.length, sinirNoktalari(w, duraklar, segmentKm)), feribot: feribotSegmentleri(w, duraklar) };
+}
+const tripEki = (t: Trip): SureEki => ({ ekDk: sinirEkSureleri(t.segmentKm.length, t.sinirlar ?? []), feribot: t.feribotSeg });
+
+export function tahminiSureDk(segmentKm: number[], hiz: SpeedRule, ek?: SureEki): number {
   const v = (balance.filo.seyirHiziKmSa * HIZ[hiz].hiz) / 60;
-  const yol = segmentKm.reduce((s, k) => s + k, 0) / v;
+  const feribot = new Set(ek?.feribot ?? []);
+  const yol = segmentKm.reduce((s, k, i) => s + (feribot.has(i) ? 0 : k), 0) / v;
   // 4,5 saatlik her sürüşten sonra 45 dakika mola
   const mola = Math.floor(yol / balance.olay.molaSurusDk) * balance.olay.molaDk;
-  return Math.ceil(yol + mola + Math.max(0, segmentKm.length - 1) * balance.filo.durakBeklemeDk);
+  const ekler = (ek?.ekDk ?? []).reduce((s, x) => s + x, 0) + feribot.size * balance.yurtDisi.feribotSuresiDk;
+  return Math.ceil(yol + mola + ekler + Math.max(0, segmentKm.length - 1) * balance.filo.durakBeklemeDk);
 }
 
 /** Otobüsün bir sonraki seferi için nerede ve en erken ne zaman müsait olacağı. */
@@ -227,7 +243,7 @@ export function otobusMusaitlik(w: World, b: Bus): { sehirId: string; enErkenDk:
   const son = aktif.reduce((a, t) => (t.kalkisDk > a.kalkisDk ? t : a));
   return {
     sehirId: son.duraklar[son.duraklar.length - 1]!,
-    enErkenDk: son.kalkisDk + tahminiSureDk(son.segmentKm, son.hiz) + DONUS_ARASI_DK,
+    enErkenDk: son.kalkisDk + tahminiSureDk(son.segmentKm, son.hiz, tripEki(son)) + DONUS_ARASI_DK,
   };
 }
 
@@ -263,6 +279,7 @@ export function applyCommand(w: World, cmd: Command): Result {
         alislar: {},
         netGecmis: [],
         borc: 0,
+        izinler: [],
       };
       f.hisse = yeniHisse(f);
       if (cmd.sahip) {
@@ -309,6 +326,7 @@ export function applyCommand(w: World, cmd: Command): Result {
       const c = w.sehirler[cmd.sehirId];
       if (!c) return hata("Bilinmeyen şehir");
       if (f.subeler.includes(c.id)) return hata("Bu şehirde zaten şube var");
+      if (c.yurtDisi && f.subeler.length > 0 && !f.izinler.includes(c.ulke)) return hata(`${c.ulke} için önce uluslararası sefer izni al`);
       const fiyat = subeFiyati(w, f, c);
       if (f.kasa < fiyat) return hata("Kasada yeterli para yok");
       post(f, w.dakika, "sube-acilis", -fiyat, `${c.ad} şubesi açıldı`);
@@ -325,7 +343,10 @@ export function applyCommand(w: World, cmd: Command): Result {
       if (d.length > 12) return hata("En fazla 12 durak olabilir");
       if (d.some((id) => !w.sehirler[id])) return hata("Bilinmeyen şehir");
       if (new Set(d).size !== d.length) return hata("Bir şehir aynı seferde iki kez olamaz");
-      if (d.some((id) => sehir(w, id).feribot)) return hata("Feribot hatları henüz açılmadı");
+      const feribotHatasi = feribotKuraliHatasi(w, d);
+      if (feribotHatasi) return hata(feribotHatasi);
+      const izinsiz = gerekenIzinler(w, d).filter((u) => !f.izinler.includes(u));
+      if (izinsiz.length) return hata(`Uluslararası sefer izni gerekiyor: ${izinsiz.join(", ")} (Şubeler bölümünden alınır)`);
       if (!Number.isInteger(cmd.kalkisDk) || cmd.kalkisDk < w.dakika) return hata("Kalkış saati geçmişte");
       const m = otobusMusaitlik(w, b);
       if (m.sehirId !== d[0]) return hata(`Otobüs o saatte ${sehir(w, m.sehirId).ad} şehrinde olacak`);
@@ -334,6 +355,9 @@ export function applyCommand(w: World, cmd: Command): Result {
       const ikram: IkramId = cmd.ikram ?? (b.hostesId ? "su" : "yok");
       if (ikram !== "yok" && !b.hostesId) return hata("İkram için otobüste host/hostes olmalı");
       const segmentKm = segmentler(w, d);
+      const sinirlar = sinirNoktalari(w, d, segmentKm);
+      const feribotSeg = feribotSegmentleri(w, d);
+      const ek = { ekDk: sinirEkSureleri(segmentKm.length, sinirlar), feribot: feribotSeg };
       const t: Trip = {
         id: yeniId(w, "S"),
         firmaId: f.id,
@@ -352,13 +376,15 @@ export function applyCommand(w: World, cmd: Command): Result {
         durakBeklemeKalanDk: 0,
         gelir: 0,
         gider: 0,
-        planlananVarisDk: cmd.kalkisDk + tahminiSureDk(segmentKm, cmd.hiz),
+        planlananVarisDk: cmd.kalkisDk + tahminiSureDk(segmentKm, cmd.hiz, ek),
         surusDk: 0,
         yorgun: false,
         beklemeDk: 0,
         olayEtkisi: 0,
         olaylar: [],
       };
+      if (sinirlar.length) t.sinirlar = sinirlar;
+      if (feribotSeg.length) t.feribotSeg = feribotSeg;
       w.seferler.push(t);
       if (cmd.donus) {
         const bekleme = Math.max(balance.donusEnAzBeklemeDk, Math.round(cmd.donus.beklemeDk));
@@ -417,7 +443,7 @@ export function applyCommand(w: World, cmd: Command): Result {
       if (p.firmaId !== null) return hata("Bu kişi başka bir yerde çalışıyor");
       p.firmaId = f.id;
       // Boş koltuğu olan ilk otobüse otomatik atanır
-      const b = w.otobusler.find((x) => x.firmaId === f.id && (p.rol === "sofor" ? !x.soforId : !x.hostesId) && !otobusAktif(w, x.id));
+      const b = p.rol === "evrak" ? undefined : w.otobusler.find((x) => x.firmaId === f.id && (p.rol === "sofor" ? !x.soforId : !x.hostesId) && !otobusAktif(w, x.id));
       if (b) atama(p, b);
       return { ok: true, id: p.id };
     }
@@ -431,6 +457,7 @@ export function applyCommand(w: World, cmd: Command): Result {
     case "personelAta": {
       const p = personelBul(w, cmd.personelId);
       if (!p || p.firmaId !== cmd.firmaId) return hata("Çalışan bulunamadı");
+      if (p.rol === "evrak" && cmd.otobusId) return hata("Evrak memuru otobüse atanmaz: bütün sınır kontrollerini merkezden yapar");
       const b = cmd.otobusId ? otobus(w, cmd.otobusId) : undefined;
       if (cmd.otobusId && (!b || b.firmaId !== cmd.firmaId)) return hata("Otobüs bulunamadı");
       if ((b?.id ?? undefined) === p.otobusId) { p.bekledigiOtobusId = undefined; return { ok: true }; }
@@ -537,6 +564,29 @@ export function applyCommand(w: World, cmd: Command): Result {
       if (!(cmd.sigorta in balance.sigorta)) return hata("Bilinmeyen sigorta");
       f.sigorta = cmd.sigorta;
       return { ok: true };
+    }
+    case "izinAl": {
+      const f = firma(w, cmd.firmaId);
+      if (!f) return hata("Firma bulunamadı");
+      if (!Object.values(w.sehirler).some((c) => c.yurtDisi && c.ulke === cmd.ulke)) return hata("Bu ülkeye sefer yapılamaz");
+      if (f.izinler.includes(cmd.ulke)) return hata("Bu ülkenin izni zaten var");
+      const ucret = balance.yurtDisi.izinUcreti;
+      if (f.kasa < ucret) return hata("Kasada yeterli para yok");
+      post(f, w.dakika, "diger", -ucret, `${cmd.ulke} uluslararası sefer izni`);
+      f.izinler.push(cmd.ulke);
+      return { ok: true };
+    }
+    case "sinirKontrol": {
+      const f = firma(w, cmd.firmaId);
+      const k = w.kartlar.find((x) => x.id === cmd.kartId);
+      if (!f || !k || k.firmaId !== f.id || !k.sinir) return hata("Kontrol bulunamadı");
+      const t = sefer(w, k.seferId);
+      w.kartlar = w.kartlar.filter((x) => x !== k);
+      if (!t) return hata("Sefer bulunamadı");
+      if (t.kartId === k.id) t.kartId = undefined;
+      const red = [...new Set(cmd.reddedilen.filter((i) => Number.isInteger(i) && i >= 0 && i < k.sinir!.yolcular.length))];
+      const r = sinirKarari(w, t, f, k.sinir, red);
+      return { ok: true, id: r.kacan === 0 && r.yanlis === 0 ? "hatasiz" : `${r.kacan}-${r.yanlis}` };
     }
     default:
       if (BORSA_KOMUTLARI.has(cmd.tip)) return borsaKomutu(w, cmd as BorsaKomutu);
@@ -751,12 +801,25 @@ function yolAdimi(w: World, t: Trip): void {
     t.durakBeklemeKalanDk--;
     return;
   }
+  const segKm = t.segmentKm[t.segment]!;
+  if (t.feribotSeg?.includes(t.segment)) {
+    // Hazar feribotu: otobüs gemide, şoför dinlenir, yakıt harcanmaz
+    if (t.segmentIlerlemeKm === 0) feribotUcreti(w, t, f);
+    t.segmentIlerlemeKm = Math.min(segKm, t.segmentIlerlemeKm + segKm / balance.yurtDisi.feribotSuresiDk);
+    t.surusDk = 0;
+    t.yorgun = false;
+    if (t.segmentIlerlemeKm >= segKm - 1e-9) segmentBitti(w, t, f, b);
+    return;
+  }
   molaKontrol(w, t, f, (o) => yeniId(w, o));
   if (t.kartId || t.beklemeDk > 0) return;
   const hava = havaEtkisi(w, t);
-  const segKm = t.segmentKm[t.segment]!;
   const v = (balance.filo.seyirHiziKmSa * HIZ[t.hiz].hiz * hava.hiz) / 60;
-  const km = Math.min(v, segKm - t.segmentIlerlemeKm);
+  let km = Math.min(v, segKm - t.segmentIlerlemeKm);
+  // Sınır kapısına gelince orada durur
+  const sinir = t.sinirlar?.find((x) => x.seg === t.segment && !x.gecildi);
+  let sinirda = false;
+  if (sinir && t.segmentIlerlemeKm + km >= sinir.km) { km = Math.max(0, sinir.km - t.segmentIlerlemeKm); sinirda = true; }
   t.segmentIlerlemeKm += km;
   t.surusDk++;
   b.toplamKm += km;
@@ -772,16 +835,19 @@ function yolAdimi(w: World, t: Trip): void {
   // Kuruş birikimini kaybetmemek için gider sefer üzerinde biriktirilir, durakta deftere işlenir.
   t.gider += gider;
 
+  if (sinirda) { sinirGecisi(w, t, sinir!, f, (o) => yeniId(w, o)); return; }
   const olay = w.olaylarKapali ? null : dakikaOlayi(w.rng, surusBaglami(w, t, b, hava.kaza), km);
   if (olay) olayBaslat(w, t, olay, (o) => yeniId(w, o));
 
-  if (t.segmentIlerlemeKm >= segKm - 1e-9) {
-    t.segment++;
-    t.segmentIlerlemeKm = 0;
-    b.sehirId = t.duraklar[t.segment]!;
-    if (t.segment >= t.duraklar.length - 1) seferBitir(w, t, f);
-    else t.durakBeklemeKalanDk = balance.filo.durakBeklemeDk;
-  }
+  if (t.segmentIlerlemeKm >= segKm - 1e-9) segmentBitti(w, t, f, b);
+}
+
+function segmentBitti(w: World, t: Trip, f: Company, b: Bus): void {
+  t.segment++;
+  t.segmentIlerlemeKm = 0;
+  b.sehirId = t.duraklar[t.segment]!;
+  if (t.segment >= t.duraklar.length - 1) seferBitir(w, t, f);
+  else t.durakBeklemeKalanDk = balance.filo.durakBeklemeDk;
 }
 
 function seferBitir(w: World, t: Trip, f: Company): void {
@@ -906,7 +972,7 @@ export function giseTahmini(w: World, s: SeferTaslagi): GiseTahmini | null {
   const seg = segmentler(w, s.duraklar);
   const km = seg.reduce((a, x) => a + x, 0);
   const tur = seferTuru(w, s.duraklar);
-  const sureDk = tahminiSureDk(seg, s.hiz);
+  const sureDk = tahminiSureDk(seg, s.hiz, seferEki(w, s.duraklar, seg));
   const b = otobus(w, s.otobusId);
   if (!b) return { km, sureDk, tur, beklenen: 0, min: 0, max: 0, fiyat: 0 };
   const sahte: Trip = {
@@ -951,15 +1017,22 @@ export function satisKanaliCarpani(f: Company, sehirId: string): number {
  * Sefer planı: her durağa tahmini varış ve oradan kalkış dakikası (molalar ve durak beklemesi dahil).
  * Son durağın kalkışı yoktur. tahminiSureDk ile aynı kuralları kullanır.
  */
-export function durakSaatleri(segmentKm: number[], hiz: SpeedRule, kalkisDk: number): { varisDk: number; kalkisDk?: number }[] {
+export function durakSaatleri(segmentKm: number[], hiz: SpeedRule, kalkisDk: number, ek?: SureEki): { varisDk: number; kalkisDk?: number }[] {
   const v = (balance.filo.seyirHiziKmSa * HIZ[hiz].hiz) / 60;
+  const feribot = new Set(ek?.feribot ?? []);
   const out: { varisDk: number; kalkisDk?: number }[] = [{ varisDk: kalkisDk, kalkisDk }];
   let saat = kalkisDk, surus = 0;
   segmentKm.forEach((km, i) => {
-    const dk = km / v;
-    const onceki = Math.floor(surus / balance.olay.molaSurusDk);
-    surus += dk;
-    saat += dk + (Math.floor(surus / balance.olay.molaSurusDk) - onceki) * balance.olay.molaDk;
+    if (feribot.has(i)) {
+      saat += balance.yurtDisi.feribotSuresiDk;
+      surus = 0;
+    } else {
+      const dk = km / v;
+      const onceki = Math.floor(surus / balance.olay.molaSurusDk);
+      surus += dk;
+      saat += dk + (Math.floor(surus / balance.olay.molaSurusDk) - onceki) * balance.olay.molaDk;
+    }
+    saat += ek?.ekDk?.[i] ?? 0;
     const son = i === segmentKm.length - 1;
     out.push({ varisDk: Math.ceil(saat), kalkisDk: son ? undefined : Math.ceil(saat) + balance.filo.durakBeklemeDk });
     if (!son) saat += balance.filo.durakBeklemeDk;

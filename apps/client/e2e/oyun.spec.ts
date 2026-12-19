@@ -367,3 +367,65 @@ test("borsa: rakip hissesi alınır, kredi çekilir", async ({ page }) => {
   await expect(page.getByLabel("Banka")).toContainText("Borç: 0 ₺");
   expect(hatalar).toEqual([]);
 });
+
+test("yurt dışı: izin alınır, Sofya seferi açılır, sınırda kimlik kontrolü yapılır", async ({ page }) => {
+  const hatalar: string[] = [];
+  page.on("pageerror", (e) => hatalar.push(e.message));
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Sınır Turizm");
+  await page.locator("select").first().selectOption("34");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.getByRole("button", { name: "Satın al" }).click();
+  // İzinsiz sefer açılmaz
+  await page.getByRole("button", { name: "Sefer aç" }).click();
+  const harita = page.locator("div.harita");
+  await sehirNoktasi(page, 0, 0);
+  await page.evaluate(() => (window as any).__harita.jumpTo({ center: [26.5, 41.5] }));
+  await page.waitForTimeout(500);
+  await harita.click({ position: await sehirNoktasi(page, 28.98, 41.01) });
+  await harita.click({ position: await sehirNoktasi(page, 23.32, 42.70) });
+  await expect(page.locator(".duraklar")).toContainText("İstanbul → Sofya");
+  await page.locator("label", { hasText: "Otobüs" }).locator("select").selectOption({ index: 1 });
+  await page.getByRole("combobox", { name: "Dönüş türü" }).selectOption("donus");
+  await page.getByRole("button", { name: "Seferi aç" }).click();
+  await expect(page.getByText(/Uluslararası sefer izni gerekiyor: Bulgaristan/)).toBeVisible();
+  // Şubeler: izin al
+  await page.getByRole("button", { name: "Şubeler" }).click();
+  await page.locator("label", { hasText: "İzin al" }).locator("select").selectOption("Bulgaristan");
+  await page.getByRole("button", { name: "İzni al" }).click();
+  await expect(page.getByText("İzinler: Bulgaristan")).toBeVisible();
+  // Personel ilanında evrak memuru görünür
+  await page.getByRole("button", { name: "Personel" }).click();
+  await page.getByRole("tab", { name: /İş ilanı/ }).click();
+  await expect(page.getByText("Evrak memuru").first()).toBeVisible();
+  // Sefer artık açılır
+  await page.getByRole("button", { name: "Sefer aç" }).click();
+  await expect(page.locator(".duraklar")).toContainText("İstanbul → Sofya");
+  await page.locator("label", { hasText: "Otobüs" }).locator("select").selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Seferi aç" }).click();
+  await expect(page.getByText(/Gidiş ve dönüş seferi açıldı/)).toBeVisible();
+
+  // Sınır kartı: kayda bir kimlik kontrolü ekle (biri sahte belgeli)
+  await page.evaluate(() => {
+    const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
+    const w = JSON.parse(localStorage.getItem(k)!);
+    const t = w.seferler[0];
+    const y = (ad: string, ek: object = {}) => ({ ad, biletAdi: ad, dogum: "01.01.1990", pasaportBitis: "01.01.2030", vize: "var", foto: "👨", belgeFoto: "👨", ...ek });
+    w.kartlar.push({ id: "Ks", firmaId: t.firmaId, seferId: t.id, tur: "sinir", baslik: "Kapıkule sınır kapısı: kimlik kontrolü", metin: "Deneme", secenekler: [{ id: "hepsi", ad: "Hepsini geçir", aciklama: "" }], varsayilan: "hepsi", sonDk: w.dakika + 500,
+      sinir: { kapi: "Kapıkule", ulke: "Bulgaristan", bugun: "01.06.2026", yolcular: [y("Ali Kaya"), y("Ayşe Demir", { belgeFoto: "👩", foto: "👵", sorun: "sahte" }), y("Can Ak")] } });
+    localStorage.setItem(k, JSON.stringify(w));
+  });
+  await page.reload();
+  const kart = page.getByRole("dialog", { name: /kimlik kontrolü/ });
+  await expect(kart).toBeVisible();
+  await expect(kart.getByRole("button", { name: /^Yolcu / })).toHaveCount(3);
+  await kart.getByRole("button", { name: "Yolcu Ayşe Demir" }).click();
+  await expect(kart.getByRole("button", { name: "Yolcu Ayşe Demir" })).toContainText("Reddedilecek");
+  await kart.screenshot({ path: "e2e/sonuc-sinir.png" });
+  await kart.getByRole("button", { name: /Kararı onayla \(1 red\)/ }).click();
+  await expect(page.getByText("Kontrol hatasız geçti")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(hatalar).toEqual([]);
+});

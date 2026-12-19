@@ -1,3 +1,4 @@
+import { sinirKarari } from "./sinir.js";
 import { balance, busType, type Bolge } from "@otobus/data";
 import { gun, yazTatiliMi } from "./calendar.js";
 import { haberEkle } from "./ekonomi.js";
@@ -120,6 +121,7 @@ export function kartUygula(w: World, kart: Kart, secim: string): void {
   const o = balance.olay;
   const sofor = w.personel.find((p) => p.id === t.soforId);
   const secenek = kart.secenekler.find((s) => s.id === secim) ?? kart.secenekler.find((s) => s.id === kart.varsayilan)!;
+  if (kart.sinir) { sinirKarari(w, t, f, kart.sinir, []); return; }
   log(w, t, kart.tur, `${kart.baslik}: ${secenek.ad}`);
   switch (`${kart.tur}:${secenek.id}`) {
     case "mola:ver":
