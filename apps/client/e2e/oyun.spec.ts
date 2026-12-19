@@ -50,13 +50,13 @@ test("firma kur, otobüs al, sefer aç, sefer tamamlanınca para gelsin", async 
   await page.locator("label", { hasText: "Otobüs" }).locator("select").selectOption({ index: 1 });
   await expect(page.getByText(/Gişe tahmini: \d+-\d+ yolcu/)).toBeVisible();
   await page.getByRole("button", { name: "Seferi aç" }).click();
-  await expect(page.getByText("Sefer açıldı")).toBeVisible();
+  await expect(page.getByText(/sefer(i)? açıldı/i)).toBeVisible();
   await page.screenshot({ path: "e2e/sonuc-sefer.png" });
 
   // Zamanı hızlandırmak için 4x ve sefer listesine bak
   await page.getByRole("button", { name: "4x" }).click();
   await page.getByRole("button", { name: "Seferler" }).click();
-  await expect(page.getByText(/Satışta|Yolda/)).toBeVisible();
+  await expect(page.getByText(/Satışta|Yolda/).first()).toBeVisible();
   // 4x hızda saniyede 4 oyun dakikası: kalkışa 6 saat var, ~30 sn içinde bilet satılmalı
   await expect(page.locator(".kart").first()).toContainText(/[1-9]\d* bilet/, { timeout: 40_000 });
   await page.screenshot({ path: "e2e/sonuc-seferler.png" });
@@ -108,7 +108,7 @@ test("yoldaki otobüs ve hattı gerçek karayolunu izler", async ({ page }) => {
   await harita.click({ position: await sehirNoktasi(page, 32.86, 39.93) });
   await page.locator("label", { hasText: "Otobüs" }).locator("select").selectOption({ index: 1 });
   await page.getByRole("button", { name: "Seferi aç" }).click();
-  await expect(page.getByText("Sefer açıldı")).toBeVisible();
+  await expect(page.getByText(/sefer(i)? açıldı/i)).toBeVisible();
   // Beklememek için kayıttaki kalkış saatini hemen sonraya çek
   await page.evaluate(() => {
     const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
@@ -183,11 +183,53 @@ test("personel al, hostes ata, eklenti tak, ikramlı sefer aç", async ({ page }
   await expect(ikram).toBeEnabled();
   await ikram.selectOption("yemek");
   await page.getByRole("button", { name: "Seferi aç" }).click();
-  await expect(page.getByText("Sefer açıldı")).toBeVisible();
+  await expect(page.getByText(/sefer(i)? açıldı/i)).toBeVisible();
 
   // Kasa sekmesinde puan ve yorum alanı
   await page.getByRole("button", { name: "Kasa" }).click();
   await expect(page.getByText(/Firma puanı/)).toBeVisible();
   await page.screenshot({ path: "e2e/sonuc-personel.png" });
+  expect(hatalar).toEqual([]);
+});
+
+test("gidiş-dönüş ve tekrarlı hat açılır, olay kartı seçilebilir", async ({ page }) => {
+  const hatalar: string[] = [];
+  page.on("pageerror", (e) => hatalar.push(e.message));
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Hat Turizm");
+  await page.locator("select").selectOption("34");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.getByRole("button", { name: "Satın al" }).click();
+  await page.getByRole("button", { name: "Sefer aç" }).click();
+  const harita = page.locator("div.harita");
+  await harita.click({ position: await sehirNoktasi(page, 28.98, 41.01) });
+  await harita.click({ position: await sehirNoktasi(page, 32.48, 37.87) });
+  await expect(page.locator(".duraklar")).toContainText("İstanbul → Konya");
+  await page.locator("label", { hasText: "Otobüs" }).locator("select").selectOption({ index: 1 });
+  // Konya'da şube yok: tek yön seçilemez
+  const donus = page.getByRole("combobox", { name: "Dönüş türü" });
+  await expect(donus.locator("option[value=tek]")).toHaveAttribute("disabled", "");
+  await donus.selectOption("hat");
+  await expect(page.getByText(/Dönüş kalkışı yaklaşık/)).toBeVisible();
+  await page.getByRole("button", { name: "Seferi aç" }).click();
+  await expect(page.getByText(/Hat açıldı/)).toBeVisible();
+  await page.getByRole("button", { name: "Seferler" }).click();
+  await expect(page.getByText(/İstanbul ⇄ Konya/)).toBeVisible();
+  await expect(page.locator(".kart", { hasText: "Konya → İstanbul" })).toBeVisible();
+
+  // Olay kartı: kaydı düzenleyip yoldaki sefere kart ekle
+  await page.evaluate(() => {
+    const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
+    const w = JSON.parse(localStorage.getItem(k)!);
+    const t = w.seferler[0];
+    w.kartlar.push({ id: "Cx", firmaId: t.firmaId, seferId: t.id, tur: "kapanma", baslik: "Yol kapandı", metin: "Deneme", secenekler: [{ id: "bekle", ad: "Bekle", aciklama: "" }, { id: "sap", ad: "Alternatif yoldan sap", aciklama: "" }], varsayilan: "bekle", sonDk: w.dakika + 500 });
+    localStorage.setItem(k, JSON.stringify(w));
+  });
+  await page.reload();
+  await expect(page.getByRole("dialog", { name: "Yol kapandı" })).toBeVisible();
+  await page.getByRole("button", { name: /Alternatif yoldan sap/ }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.screenshot({ path: "e2e/sonuc-hat.png" });
   expect(hatalar).toEqual([]);
 });

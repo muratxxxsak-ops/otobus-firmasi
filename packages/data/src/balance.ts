@@ -58,6 +58,10 @@ export const balance = {
     tekHaberMaxEtki: 0.06,
   } satisfies Record<FuelType, unknown> & { maxSapma: number; tekHaberMaxEtki: number },
   sube: { kucukIl: 60_000, ortaIl: 90_000, buyukSehir: 120_000, yurtDisi: 150_000, kapatmaIade: 0.4, subesizTalepCarpani: 0.5 },
+  /** Şube olmayan şehirde bilet satan yerel acente: ucuz kurulur, satış başına komisyon alır. */
+  acente: { kurulus: 5_000, komisyon: 0.1, talepCarpani: 0.8 },
+  /** Gidiş-dönüş seferinde dönüşün varıştan en az kaç dakika sonra kalkabileceği. */
+  donusEnAzBeklemeDk: 30,
   bilet: {
     tabanTlPerKm: 1.4,
     turCarpani: { normal: 1.0, ekspres: 1.1, direkt: 1.25 } satisfies Record<TripKind, number>,
@@ -136,6 +140,53 @@ export const balance = {
     acgozluEsik: 1.4,
     acgozluCeza: 0.8,
     hizliCeza: 0.3,
+  },
+  olay: {
+    /** Km başına radar noktası. */
+    radarKm: 1 / 120,
+    /** Radarda ceza yeme olasılığı, sürüş kuralına göre. */
+    radarCeza: { yavas: 0, normal: 0.04, hizli: 0.45 },
+    radarCezaTl: 2_500,
+    /** Saatte trafik polisi kontrolü olasılığı. */
+    polisSaat: 0.06,
+    polisHizCeza: 0.35,
+    molaIhlaliCezaTl: 6_000,
+    hizCezaTl: 3_000,
+    /** Km başına kaza olasılığı (normal sürüş, 3 yıldızlı şoför, açık hava). */
+    kazaKm: 1 / 60_000,
+    kazaCarpan: { yavas: 0.6, normal: 1, hizli: 2.2, yorgun: 2.5 },
+    kazaHasarTl: { min: 15_000, max: 60_000 },
+    kazaRotarDk: { min: 60, max: 180 },
+    kazaDurumKaybi: 20,
+    /** Saatte "başkasının kazası, yol kapandı" olasılığı. */
+    kapanmaSaat: 0.025,
+    kapanmaBekleDk: { min: 60, max: 150 },
+    sapmaEkKm: { min: 15, max: 45 },
+    /** Arıza: km başına taban olasılık + durum 60'ın altına indikçe karesel artış. */
+    arizaTabanKm: 1 / 400_000,
+    arizaEkKm: 1 / 2_500,
+    yolYardimiTl: 8_000,
+    yolYardimiDk: 90,
+    /** Saatte yolcu olayı olasılığı. */
+    yolcuOlayiSaat: 0.05,
+    /** 4,5 saat kesintisiz sürüşten sonra 45 dakika mola. */
+    molaSurusDk: 270,
+    molaDk: 45,
+    /** Karar kartı bu kadar oyun dakikası içinde cevaplanmazsa varsayılan seçenekle kapanır. */
+    kartSuresiDk: 20,
+    /** Rötar puan cezası: her 30 dakikada bir, en fazla 1 puan. */
+    rotarCezaYarimSaat: 0.15,
+  },
+  hava: {
+    /** Günlük hava olayı sayısı ve etkileri. */
+    gunlukOlay: 3,
+    kar: { hiz: 0.6, kaza: 2, ad: "Kar" },
+    sis: { hiz: 0.8, kaza: 1.5, ad: "Sis" },
+    yagmur: { hiz: 0.9, kaza: 1.3, ad: "Sağanak yağmur" },
+  },
+  sigorta: {
+    zorunlu: { ad: "Zorunlu trafik", gunlukPrimOtobus: 100, karsilama: 0.3 },
+    kasko: { ad: "Kapsamlı kasko", gunlukPrimOtobus: 400, karsilama: 0.9 },
   },
   haber: {
     /** Dakika başına yakıt haberi olasılığı (günde ortalama 1). */

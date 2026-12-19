@@ -42,6 +42,7 @@ export function checkInvariants(w: World): string[] {
       for (let k = x.binis; k < x.inis; k++) say[k]!++;
     }
     if (say.some((s, k) => s !== t.dolu[k])) v.push(`${t.id}: bilet sayısı ile doluluk tutmuyor`);
+    if (t.kartId && !w.kartlar.some((k) => k.id === t.kartId)) v.push(`${t.id}: olmayan karta bağlı`);
     if (t.durum === "yolda") {
       const onceki = yoldaOtobus.get(b.id);
       if (onceki) v.push(`${b.id}: aynı anda iki seferde (${onceki}, ${t.id})`);

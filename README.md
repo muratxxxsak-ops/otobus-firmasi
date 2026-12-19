@@ -24,3 +24,6 @@ npm run check   # tip denetimi + bütün testler
 - [x] Aşama 1: Gerçek yol ağı (OpenStreetMap ana yolları, otogardan otogara rota; mesafeler gerçeğe ±%5; üretim: `tools/yol-agi.mjs` sonra `tools/yol-sadele.mjs`)
 - [x] Aşama 2: simülasyon çekirdeği (ilk sürüm)
 - [x] Aşama 3: telefonda ilk oynanabilir sürüm (tek oyunculu, basit harita; iPhone ekranında uçtan uca test)
+- [x] Aşama 4: ekonomi derinliği (personel, bakım, eklentiler, ikram, yakıt haber bandı, puan ve yorum, gişe tahmini)
+- [x] Aşama 5: yol olayları (radar, polis, kaza ve sigorta, yol kapanması, arıza, hava, mola, yolcu olayları, karar kartları)
+- [x] Ek: gidiş-dönüş sefer, tekrarlı hat, şubesiz şehirde internet ve acente satışı

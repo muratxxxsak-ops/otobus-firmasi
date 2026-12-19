@@ -2,7 +2,7 @@ import type { BusTypeId, City, EklentiId, FuelType, IkramId, PersonelRol, TripKi
 import type { RngState } from "./rng.js";
 
 export type LedgerCategory =
-  | "bilet" | "iade" | "otobus-alim" | "sube-acilis" | "yakit" | "personel" | "bakim" | "yol-ucreti" | "ikram" | "eklenti" | "odul" | "diger";
+  | "bilet" | "iade" | "otobus-alim" | "sube-acilis" | "yakit" | "personel" | "bakim" | "yol-ucreti" | "ikram" | "eklenti" | "acente" | "ceza" | "sigorta" | "tamir" | "odul" | "diger";
 
 export interface Ledger {
   acilis: number;
@@ -25,6 +25,47 @@ export interface Company {
   tasinanYolcu: number;
   /** Son yolcu yorumları (en yenisi başta, en fazla 30). */
   yorumlar: Yorum[];
+  sigorta: "zorunlu" | "kasko";
+  /** Şube olmayan, acente ile bilet satılan şehirler. */
+  acenteler: string[];
+  /** Sürekli tekrarlanan gidiş-dönüş hatları. */
+  hatlar: Hat[];
+}
+
+/** Oyuncu kapatana kadar aynı otobüsle sürekli gidip gelen hat. */
+export interface Hat {
+  id: string;
+  otobusId: string;
+  duraklar: string[];
+  hiz: SpeedRule;
+  ikram: IkramId;
+  /** Varış şehrinde dönüşten önce bekleme. */
+  donusBeklemeDk: number;
+  /** Başlangıç şehrine dönünce yeni turdan önce bekleme. */
+  tekrarBeklemeDk: number;
+  aktif: boolean;
+  tur: number;
+}
+
+export type OlayTuru = "radar" | "polis" | "kaza" | "kapanma" | "ariza" | "mola" | "yolcu" | "hava";
+
+/** Oyuncudan karar bekleyen olay kartı. Süresi dolarsa varsayılan seçenekle kapanır. */
+export interface Kart {
+  id: string;
+  firmaId: string;
+  seferId: string;
+  tur: OlayTuru;
+  baslik: string;
+  metin: string;
+  secenekler: { id: string; ad: string; aciklama: string }[];
+  varsayilan: string;
+  sonDk: number;
+}
+
+export interface HavaOlayi {
+  sehirId: string;
+  gun: number;
+  tur: "kar" | "sis" | "yagmur";
 }
 
 export interface Yorum {
@@ -52,7 +93,7 @@ export interface Personel {
 
 export interface Haber {
   dakika: number;
-  tur: "yakit" | "etkinlik" | "bayram" | "personel" | "firma";
+  tur: "yakit" | "etkinlik" | "bayram" | "personel" | "firma" | "hava";
   metin: string;
 }
 
@@ -111,6 +152,25 @@ export interface Trip {
   hostesId?: string;
   /** Varışta yolcuların ortalama memnuniyeti (1-5). */
   memnuniyet?: number;
+  /** Planlanan varış (rötar hesabı için). */
+  planlananVarisDk: number;
+  /** Son moladan beri sürüş dakikası. */
+  surusDk: number;
+  /** Mola atlandıysa şoför yorgun (kaza riski artar, polis ceza keser). */
+  yorgun: boolean;
+  /** Olay yüzünden bekleme (mola, kaza, kapanma, arıza). */
+  beklemeDk: number;
+  /** Cevap bekleyen kart varsa sefer durur. */
+  kartId?: string;
+  /** Memnuniyete olay katkıları (mola +, kaza -, vb.). */
+  olayEtkisi: number;
+  /** Gidiş-dönüş çiftinin diğer seferi. */
+  esSeferId?: string;
+  /** Tekrarlı hattın seferiyse hat ve yön. */
+  hatId?: string;
+  hatYon?: "gidis" | "donus";
+  /** Yolculuk günlüğü. */
+  olaylar: { dakika: number; tur: OlayTuru; metin: string }[];
 }
 
 export type PriceTier = "hat" | "etkinlik" | "takvim" | "genel";
@@ -131,7 +191,7 @@ export interface CityEvent {
 }
 
 export interface World {
-  surum: 2;
+  surum: 3;
   tohum: number;
   rng: RngState;
   dakika: number;
@@ -144,6 +204,8 @@ export interface World {
   personel: Personel[];
   /** Haber bandı (en yenisi başta, en fazla 40). */
   haberler: Haber[];
+  kartlar: Kart[];
+  hava: HavaOlayi[];
   /** Haber bandının yakıt fiyatlarına etkisi (1 = başlangıç fiyatı). */
   yakitCarpani: Record<FuelType, number>;
   sonrakiId: number;

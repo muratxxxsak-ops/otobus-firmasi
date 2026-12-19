@@ -17,6 +17,11 @@
   let sekme: "sefer" | "filo" | "personel" | "sube" | "seferler" | "kasa" | "menu" = $state("sefer");
   let acikOtobus = $state("");
   let ikram: IkramId = $state("su");
+  let donusTuru: "tek" | "donus" | "hat" = $state("donus");
+  let donusBekleme = $state(30);
+  let tekrarBekleme = $state(60);
+  let acenteSehir = $state("");
+  const BEKLEMELER = [[30, "30 dk"], [60, "1 saat"], [120, "2 saat"], [180, "3 saat"], [360, "6 saat"]] as const;
   const KATEGORI: Record<string, string> = {
     bilet: "Bilet satışı", iade: "İadeler", "otobus-alim": "Otobüs alımı", "sube-acilis": "Şube açılışı", yakit: "Yakıt, aşınma, yol",
     personel: "Maaşlar", bakim: "Bakım", "yol-ucreti": "Yol ücreti", ikram: "İkram", eklenti: "Eklentiler", odul: "Ödüller", diger: "Diğer",
@@ -96,6 +101,10 @@
     if (!world || duraklar.length < 2) return null;
     return giseTahmini(world, { firmaId: benimId, otobusId: seciliOtobus, duraklar, kalkisDk: kalkisDakikasi(), hiz: hizKurali, ikram });
   });
+  const varisSubeli = $derived(duraklar.length > 1 && !!ben?.subeler.includes(duraklar[duraklar.length - 1]!));
+  $effect(() => { if (!varisSubeli && donusTuru === "tek") donusTuru = "donus"; });
+  const kartlarim = $derived.by(() => { surum; return (world?.kartlar ?? []).filter((k) => k.firmaId === benimId).map((k) => ({ ...k })); });
+  const hatlarim = $derived.by(() => { surum; return (ben?.hatlar ?? []).filter((h) => h.aktif).map((h) => ({ ...h })); });
   const seciliHostesVar = $derived.by(() => { surum; return !!world?.otobusler.find((b) => b.id === seciliOtobus)?.hostesId; });
 
   function kalkisDakikasi(): number {
@@ -111,8 +120,13 @@
 
   function seferAc() {
     if (!world) return;
-    if (komut({ tip: "seferAc", firmaId: benimId, otobusId: seciliOtobus, duraklar, kalkisDk: kalkisDakikasi(), hiz: hizKurali, ikram: seciliHostesVar ? ikram : "yok" })) {
-      mesaj = "Sefer açıldı, biletler satışta."; mesajTuru = "bilgi";
+    const ortak = { firmaId: benimId, otobusId: seciliOtobus, duraklar, kalkisDk: kalkisDakikasi(), hiz: hizKurali, ikram: seciliHostesVar ? ikram : "yok" as IkramId };
+    const basarili = donusTuru === "hat"
+      ? komut({ tip: "hatAc", ...ortak, donusBeklemeDk: donusBekleme, tekrarBeklemeDk: tekrarBekleme })
+      : komut({ tip: "seferAc", ...ortak, donus: donusTuru === "donus" ? { beklemeDk: donusBekleme } : undefined });
+    if (basarili) {
+      mesaj = donusTuru === "hat" ? "Hat açıldı: otobüs sen durdurana kadar gidip gelecek." : donusTuru === "donus" ? "Gidiş ve dönüş seferi açıldı, iki yönde de biletler satışta." : "Sefer açıldı, biletler satışta.";
+      mesajTuru = "bilgi";
       duraklar = [];
     }
   }
@@ -153,6 +167,18 @@
 
   <section class="harita">
     <MapView {world} firmaId={benimId} secili={sekme === "sefer" ? duraklar : []} onSehir={sehreDokun} />
+    {#each kartlarim.slice(0, 1) as k (k.id)}
+      <div class="olay-karti" role="dialog" aria-label={k.baslik}>
+        <strong>{k.baslik}</strong>
+        <p>{k.metin}</p>
+        {#each k.secenekler as s}
+          <button class:primary={s.id === k.varsayilan} onclick={() => komut({ tip: "kartSec", firmaId: benimId, kartId: k.id, secenek: s.id })}>
+            <span>{s.ad}</span><small>{s.aciklama}</small>
+          </button>
+        {/each}
+        <small class="ipucu">{(surum, Math.max(0, k.sonDk - world.dakika))} oyun dakikası içinde seçmezsen vurgulu seçenek uygulanır{kartlarim.length > 1 ? ` · ${kartlarim.length - 1} karar daha bekliyor` : ""}</small>
+      </div>
+    {/each}
     {#if haberler.length}
       <div class="bant" aria-label="Haber bandı"><div class="kayan">{#each haberler as h}<span>{h.metin}</span>{/each}</div></div>
     {/if}
@@ -198,6 +224,28 @@
         </select>
       </label>
       {#if seciliOtobus && !seciliHostesVar}<p class="ipucu">İkram için otobüse host/hostes ata. Uzun yolda ikramsız sefer kötü yorum alır.</p>{/if}
+      <label>Dönüş
+        <select aria-label="Dönüş türü" bind:value={donusTuru}>
+          <option value="donus">Gidiş-dönüş (boş dönmesin)</option>
+          <option value="hat">Sürekli gidip gelsin (ben durdurana kadar)</option>
+          <option value="tek" disabled={!varisSubeli}>Tek yön, orada kalsın{varisSubeli ? "" : " (sadece şubeli şehirde)"}</option>
+        </select>
+      </label>
+      {#if donusTuru !== "tek"}
+        <div class="satir">
+          <label>Varınca dönüş
+            <select bind:value={donusBekleme}>{#each BEKLEMELER as [dk, ad]}<option value={dk}>{ad} sonra</option>{/each}</select>
+          </label>
+          {#if donusTuru === "hat"}
+            <label>Dönünce yeni tur
+              <select bind:value={tekrarBekleme}>{#each BEKLEMELER as [dk, ad]}<option value={dk}>{ad} sonra</option>{/each}</select>
+            </label>
+          {/if}
+        </div>
+        {#if onizleme && duraklar.length > 1}
+          <p class="ipucu">Dönüş kalkışı yaklaşık {formatZaman(kalkisDakikasi() + onizleme.sureDk + donusBekleme)}. Dönüş biletleri hemen satışa çıkar{ben?.subeler.includes(duraklar[duraklar.length - 1]!) ? "" : ben?.acenteler.includes(duraklar[duraklar.length - 1]!) ? " (acenten satıyor)" : " (orada şuben yok: sadece internetten, acente açarsan daha çok satar)"}.</p>
+        {/if}
+      {/if}
       <div class="satir">
         <label>Kaç saat sonra kalksın <input type="number" min="1" max="48" bind:value={kalkisSaat} /></label>
         <label>Sürüş
@@ -207,10 +255,18 @@
       <button class="primary" disabled={duraklar.length < 2 || !seciliOtobus} onclick={seferAc}>Seferi aç</button>
 
     {:else if sekme === "seferler"}
+      {#each hatlarim as h (h.id)}
+        <div class="kart">
+          <strong>🔁 {h.duraklar.map((id) => world!.sehirler[id]!.ad).join(" ⇄ ")}</strong>
+          <span>Tekrarlı hat · {h.otobusId} · {h.tur}. tur</span>
+          <button onclick={() => komut({ tip: "hatKapat", firmaId: benimId, hatId: h.id })}>Hattı durdur (açık seferler tamamlanır)</button>
+        </div>
+      {/each}
       {#each seferlerim as t (t.id)}
         <div class="kart">
           <strong>{t.duraklar.map((id) => world!.sehirler[id]!.ad).join(" → ")}</strong>
-          <span>{(surum, t.durum === "satista" ? `Satışta · kalkış ${formatZaman(t.kalkisDk)}` : t.durum === "yolda" ? "Yolda" : t.durum === "tamamlandi" ? "Tamamlandı" : "İptal")}</span>
+          <span>{(surum, t.durum === "satista" ? (world.dakika >= t.kalkisDk ? "Rötar: otobüs önceki seferden dönüyor" : `Satışta · kalkış ${formatZaman(t.kalkisDk)}`) : t.durum === "yolda" ? (t.kartId ? "Yolda · kararını bekliyor" : t.beklemeDk > 0 ? `Yolda · bekliyor (${t.beklemeDk} dk)` : "Yolda") : t.durum === "tamamlandi" ? "Tamamlandı" : "İptal")}{t.hatYon === "donus" ? " · dönüş" : ""}</span>
+          {#each t.olaylar.slice(-3) as o}<span class="ipucu">• {o.metin}</span>{/each}
           <span>{t.adet} bilet · gelir {tl(t.gelir)}{t.durum === "tamamlandi" ? ` · gider ${tl(t.gider)}` : ""}</span>
           {#if t.memnuniyet}<span>Yolcu memnuniyeti: <span class="puan">{yildiz(t.memnuniyet)}</span> {t.memnuniyet.toFixed(1)}</span>{/if}
           {#if t.durum === "satista"}<button onclick={() => komut({ tip: "seferIptal", firmaId: benimId, seferId: t.id })}>İptal et (biletler iade)</button>{/if}
@@ -286,10 +342,25 @@
         </select>
       </label>
       <button class="primary" onclick={() => komut({ tip: "subeAc", firmaId: benimId, sehirId: teslimSehir })}>Şube aç</button>
+      <h3>Acente</h3>
+      <p class="ipucu">Şuben olmayan şehirde bilet sadece internetten satılır. {tl(balance.acente.kurulus)} ile yerel bir acenteyle anlaşırsan oradan kalkan seferlerin daha çok satar, acente her biletten %{Math.round(balance.acente.komisyon * 100)} komisyon alır.</p>
+      {#if ben?.acenteler.length}<p>Acenteler: {ben.acenteler.map((id) => world!.sehirler[id]?.ad).join(", ")}</p>{/if}
+      <label>Acente aç
+        <select bind:value={acenteSehir}>
+          <option value="">Şehir seç</option>
+          {#each sehirListesi.filter((c) => !ben?.subeler.includes(c.id) && !ben?.acenteler.includes(c.id)) as c}<option value={c.id}>{c.ad}</option>{/each}
+        </select>
+      </label>
+      <button disabled={!acenteSehir} onclick={() => { if (komut({ tip: "acenteAc", firmaId: benimId, sehirId: acenteSehir })) acenteSehir = ""; }}>Acenteyle anlaş</button>
 
     {:else if sekme === "kasa"}
       {#each Object.entries(ben?.ledger.toplam ?? {}) as [k, v]}<div class="satir"><span>{KATEGORI[k] ?? k}</span><span>{tl(v ?? 0)}</span></div>{/each}
       <p>Taşınan yolcu: {ben?.tasinanYolcu}</p>
+      <label>Sigorta
+        <select value={ben?.sigorta} onchange={(e) => komut({ tip: "sigortaSec", firmaId: benimId, sigorta: (e.currentTarget as HTMLSelectElement).value as "zorunlu" | "kasko" })}>
+          {#each Object.entries(balance.sigorta) as [k, v]}<option value={k}>{v.ad}: otobüs başı {v.gunlukPrimOtobus} ₺/gün, kazada %{Math.round(v.karsilama * 100)} karşılar</option>{/each}
+        </select>
+      </label>
       <h3>Firma puanı <span class="puan">{yildiz(ben?.puan ?? 3)}</span> {(ben?.puan ?? 3).toFixed(2)}</h3>
       <p class="ipucu">Puan yolcunun seni seçmesini etkiler. Konforlu otobüs, ikram, iyi personel ve makul fiyat puanı yükseltir.</p>
       {#each (ben?.yorumlar ?? []).slice(0, 10) as y}
@@ -335,6 +406,9 @@
   .eklenti small { color: #94a3b8; }
   h4 { margin: 6px 0 0; font-size: 14px; }
   .harita { position: relative; }
+  .olay-karti { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 5; background: #111827; border: 2px solid #f59e0b; border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+  .olay-karti button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; }
+  .olay-karti button small { opacity: .8; }
   .bant { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(17, 24, 39, 0.85); color: #fde68a; font-size: 13px; overflow: hidden; white-space: nowrap; padding: 4px 0; pointer-events: none; }
   .kayan { display: inline-block; padding-left: 100%; animation: kay 40s linear infinite; }
   .kayan span { margin-right: 48px; }

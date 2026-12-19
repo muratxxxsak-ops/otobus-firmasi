@@ -200,6 +200,11 @@ export function memnuniyet(w: World, t: Trip, b: Bus): MemnuniyetSonucu {
     if (oran > k.acgozluEsik) ekle(-k.acgozluCeza, "", "Fırsatçı firma, bilete servet ödedik");
     else if (oran < 0.85) ekle(0.2, "Bu fiyata bu yolculuk kaçmaz", "");
   }
+  // Rötar ve yolda yaşananlar
+  const gec = (t.varisDk ?? w.dakika) - t.planlananVarisDk;
+  if (gec > 15) ekle(-Math.min(1, Math.floor(gec / 30) * balance.olay.rotarCezaYarimSaat), "", `${Math.round(gec / 60 * 10) / 10} saat rötar yaptı`);
+  else if (gec < -10) ekle(0.1, "Tam vaktinde, hatta erken vardık", "");
+  if (t.olayEtkisi) ekle(t.olayEtkisi, "Yolda çıkan sorunu güzel çözdüler", "Yolda yaşananlar kabustu");
   p += range(w.rng, -0.3, 0.3);
   const puan = Math.max(1, Math.min(5, p));
 

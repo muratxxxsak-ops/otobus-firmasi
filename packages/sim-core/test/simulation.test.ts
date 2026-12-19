@@ -42,14 +42,14 @@ describe("tam simülasyon", () => {
     expect(otobus(w, w.seferler[2]!.otobusId)!.sehirId).toBe("42");
   });
 
-  it("İstanbul-Konya ~660 km normal hızla yaklaşık 9 saat sürer", () => {
+  it("İstanbul-Konya ~650 km normal hızla, bir mola dahil, yaklaşık 9,5 saat sürer", () => {
     const { w, firmaId, otobusler } = ornekDunya(9);
     const id = ok(w, { tip: "seferAc", firmaId, otobusId: otobusler[0]!, duraklar: ["34", "42"], kalkisDk: 60, hiz: "normal" });
-    runChecked(w, 900);
+    runChecked(w, 1000);
     const t = sefer(w, id)!;
     const sure = (t.varisDk ?? 0) - t.kalkisDk;
     expect(sure).toBeGreaterThan(7.5 * 60);
-    expect(sure).toBeLessThan(9.5 * 60);
+    expect(sure).toBeLessThan(10.5 * 60);
   });
 
   it("hızlı sürüş daha erken varır ama daha çok yakar", () => {

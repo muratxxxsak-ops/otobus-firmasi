@@ -73,9 +73,8 @@ describe("yakıt haber bandı", () => {
     for (let tohum = 1; tohum <= 8; tohum++) {
       const w = createWorld(tohum);
       let onceki = { ...w.yakitCarpani };
-      let haber = 0;
+      const goruldu = new Set<string>();
       for (let dk = 0; dk < 15 * 1440; dk++) {
-        const n = w.haberler.length;
         step(w);
         for (const y of ["dizel", "lpg", "benzin"] as const) {
           const c = w.yakitCarpani[y];
@@ -83,10 +82,11 @@ describe("yakıt haber bandı", () => {
           expect(c).toBeLessThanOrEqual(1 + balance.yakit.maxSapma + 1e-9);
           expect(Math.abs(c - onceki[y])).toBeLessThanOrEqual(balance.yakit.tekHaberMaxEtki + 1e-9);
         }
-        if (w.haberler.length > n && w.haberler[0]!.tur === "yakit") haber++;
+        for (const h of w.haberler) if (h.tur === "yakit" && h.dakika === w.dakika) goruldu.add(h.dakika + h.metin);
         onceki = { ...w.yakitCarpani };
       }
       // 15 günde ortalama 15 haber; çok az ya da çok fazla olmamalı
+      const haber = goruldu.size;
       expect(haber).toBeGreaterThan(3);
       expect(haber).toBeLessThan(35);
     }
@@ -226,7 +226,7 @@ describe("kayıt göçü", () => {
     for (const f of eski.firmalar) delete f.yorumlar;
     for (const b of eski.otobusler) { delete b.eklentiler; delete b.soforId; }
     const yeni = kayitGoc(eski);
-    expect(yeni.surum).toBe(2);
+    expect(yeni.surum).toBe(3);
     expect(yeni.otobusler.every((b) => b.soforId)).toBe(true);
     expect(adaylar(yeni).length).toBeGreaterThan(0);
     runChecked(yeni, 100);

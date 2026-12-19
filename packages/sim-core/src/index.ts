@@ -9,3 +9,4 @@ export * from "./world.js";
 export * from "./invariants.js";
 export * from "./yol.js";
 export * from "./ekonomi.js";
+export * from "./olaylar.js";
