@@ -53,7 +53,7 @@ export function kaliciGorevler(w: World, f: Company): void {
     if (f.gorevler.some((g) => g.anahtar === b.anahtar)) continue;
     gorevEkle(w, f, { tur: "basarim", ...b });
   }
-  const tr = Object.values(w.sehirler).filter((c) => !c.yurtDisi);
+  const tr = Object.values(w.sehirler).filter((c) => !c.yurtDisi && !c.il);
   for (const bolge of BOLGELER) {
     const anahtar = `koleksiyon-${bolge}`;
     if (f.gorevler.some((g) => g.anahtar === anahtar)) continue;
@@ -63,7 +63,7 @@ export function kaliciGorevler(w: World, f: Company): void {
   if (!f.gorevler.some((g) => g.anahtar === "koleksiyon-81")) {
     gorevEkle(w, f, { tur: "koleksiyon", anahtar: "koleksiyon-81", baslik: "81 ilin hepsine sefer ulaştır", olcut: "ziyaret", hedef: 81, sehirler: tr.map((c) => c.id), odul: 500_000, ekOdul: "Unvan: Anadolu'nun Efendisi" });
   }
-  const balkan = Object.values(w.sehirler).filter((c) => c.yurtDisi && ["Bulgaristan", "Yunanistan", "Romanya", "Sırbistan", "Makedonya", "Kuzey Makedonya", "Arnavutluk", "Bosna-Hersek", "Kosova"].includes(c.ulke)).map((c) => c.id);
+  const balkan = Object.values(w.sehirler).filter((c) => c.yurtDisi && ["Bulgaristan", "Yunanistan", "Romanya", "Sırbistan", "Makedonya", "Kuzey Makedonya", "Arnavutluk", "Bosna-Hersek", "Kosova", "Karadağ"].includes(c.ulke)).map((c) => c.id);
   if (balkan.length && !f.gorevler.some((g) => g.anahtar === "koleksiyon-balkan")) {
     gorevEkle(w, f, { tur: "koleksiyon", anahtar: "koleksiyon-balkan", baslik: `Balkan koleksiyonu: ${balkan.length} şehre sefer ulaştır`, olcut: "ziyaret", hedef: balkan.length, sehirler: balkan, odul: 80_000, ekOdul: "Unvan: Balkan Seyyahı" });
   }

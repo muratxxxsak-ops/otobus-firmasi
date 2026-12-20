@@ -24,19 +24,26 @@ describe("rastgelelik", () => {
   });
 });
 
+const DENIZ_ASIRI: [RegExp, RegExp][] = [
+  [/^(10-bandirma|10-gonen|16-karacabey|16-mustafakemalpasa)$/, /^(59|59-.*|34-silivri|39-luleburgaz)$/],
+  [/^48-datca$/, /^(48-bodrum|9-didim)$/],
+  [/^35-cesme$/, /^ATI$/],
+];
+
 describe("mesafe ve yol ağı", () => {
   const w = ornekDunya().w;
   it("gerçek karayolu mesafelerine ±%5 yakın", () => {
     const gercek: [string, string, number][] = [
       ["34", "6", 450], ["34", "42", 660], ["34", "35", 480], ["6", "35", 580], ["6", "42", 260], ["34", "61", 1070],
       ["6", "65", 1220], ["35", "7", 450], ["34", "SOF", 550], ["34", "16", 150], ["53", "61", 77],
+      ["7", "7-alanya", 135], ["42", "42-eregli", 150], ["35", "35-cesme", 90],
     ];
     for (const [a, b, km] of gercek) {
       const k = roadKm(sehir(w, a), sehir(w, b));
       expect(Math.abs(k - km) / km, `${a}-${b}: ${k.toFixed(0)}`).toBeLessThan(0.05);
     }
   });
-  it("feribot dışındaki bütün şehirler yol ağıyla birbirine bağlı", () => {
+  it("feribot dışındaki bütün şehirler yol ağıyla birbirine bağlı", { timeout: 120_000 }, () => {
     const karayolu = Object.values(w.sehirler).filter((c) => !c.feribot);
     for (const a of karayolu) for (const b of karayolu) {
       if (a.id >= b.id) continue;
@@ -45,7 +52,9 @@ describe("mesafe ve yol ağı", () => {
       // yol, kuş uçuşundan kısa olamaz ve saçma derecede uzun olmamalı (yurt dışında deniz/kapalı sınır dolanılır)
       const kus = haversineKm(a, b);
       expect(r.km).toBeGreaterThanOrEqual(kus);
-      const sinir = a.yurtDisi || b.yurtDisi ? 4.5 : 2.6;
+      // Körfez ya da deniz karşısındaki çiftler karadan dolanır (Marmara'nın güneyi ile Trakya, Datça yarımadası, Ege adaları karşısı)
+      const deniz = DENIZ_ASIRI.some(([x, y]) => (x.test(a.id) && y.test(b.id)) || (x.test(b.id) && y.test(a.id)));
+      const sinir = deniz ? 6 : a.yurtDisi || b.yurtDisi ? 4.5 : 2.6;
       expect(r.km, `${a.ad}-${b.ad}`).toBeLessThan(kus * sinir + 30);
     }
   });

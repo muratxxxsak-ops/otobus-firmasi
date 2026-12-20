@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { loadIller, loadYurtDisi, loadAllCities, balance } from "../src/index.js";
+import { loadIller, loadIlceler, loadYurtDisi, loadAllCities, balance } from "../src/index.js";
 
-const SINIR_KAPILARI = ["Kapıkule", "Hamzabeyli", "İpsala", "Pazarkule", "Sarp", "Türkgözü", "Gürbulak", "Dilucu", "Kapıköy"];
+const SINIR_KAPILARI = ["Kapıkule", "Hamzabeyli", "İpsala", "Pazarkule", "Sarp", "Türkgözü", "Gürbulak", "Dilucu", "Kapıköy", "Esendere", "Habur"];
 
 describe("81 il verisi", () => {
   const iller = loadIller();
@@ -44,9 +44,9 @@ describe("81 il verisi", () => {
 
 describe("yurt dışı şehirleri", () => {
   const dis = loadYurtDisi();
-  it("21 şehir, kodlar tekil, sınır kapıları bilinen kapılar", () => {
-    expect(dis).toHaveLength(21);
-    expect(new Set(dis.map((c) => c.id)).size).toBe(21);
+  it("58 şehir, kodlar tekil, sınır kapıları bilinen kapılar", () => {
+    expect(dis).toHaveLength(58);
+    expect(new Set(dis.map((c) => c.id)).size).toBe(58);
     for (const c of dis) expect(SINIR_KAPILARI, c.ad).toContain(c.sinirKapisi);
   });
   it("Kazakistan şehirleri feribot gerektirir, diğerleri gerektirmez", () => {
@@ -55,6 +55,27 @@ describe("yurt dışı şehirleri", () => {
   it("hiçbir yurt dışı kimliği il plakasıyla çakışmaz", () => {
     const all = loadAllCities();
     expect(new Set(all.map((c) => c.id)).size).toBe(all.length);
+  });
+});
+
+describe("ilçeler", () => {
+  const ilceler = loadIlceler();
+  const iller = new Map(loadIller().map((c) => [c.id, c]));
+  it("175 ilçe, kimlikler tekil ve bağlı oldukları ilin bölgesinde", () => {
+    expect(ilceler).toHaveLength(175);
+    expect(new Set(ilceler.map((c) => c.id)).size).toBe(175);
+    for (const c of ilceler) {
+      const il = iller.get(c.il!)!;
+      expect(il, c.ad).toBeDefined();
+      expect(c.id.startsWith(`${il.id}-`), c.id).toBe(true);
+      expect(c.bolge).toBe(il.bolge);
+      expect(c.ilAdi).toBe(il.ad);
+      // ilçe, ilinin merkezine en çok ~260 km uzakta (Türkiye'nin en geniş illeri dahil)
+      const km = Math.hypot((c.lat - il.lat) * 111, (c.lon - il.lon) * 111 * Math.cos((c.lat * Math.PI) / 180));
+      expect(km, c.ad).toBeLessThan(260);
+      expect(c.nufusBin, c.ad).toBeGreaterThan(10);
+      expect(c.nufusBin, c.ad).toBeLessThan(il.nufusBin);
+    }
   });
 });
 
@@ -89,9 +110,9 @@ describe("denge ayarları", () => {
 
 describe("şehir kartları", async () => {
   const { SEHIR_KARTLARI } = await import("../src/index.js");
-  it("102 şehrin her birinin eksiksiz kartı var", () => {
-    const sehirler = loadAllCities();
-    expect(sehirler).toHaveLength(102);
+  it("139 il ve yurt dışı şehrinin her birinin eksiksiz kartı var", () => {
+    const sehirler = loadAllCities().filter((c) => !c.il);
+    expect(sehirler).toHaveLength(139);
     for (const c of sehirler) {
       const k = SEHIR_KARTLARI[c.id];
       expect(k, c.ad).toBeDefined();
@@ -101,6 +122,6 @@ describe("şehir kartları", async () => {
       expect(k!.bilgi.length, c.ad).toBeGreaterThan(15);
       expect(k!.simge.length, c.ad).toBeGreaterThan(0);
     }
-    expect(Object.keys(SEHIR_KARTLARI)).toHaveLength(102);
+    expect(Object.keys(SEHIR_KARTLARI)).toHaveLength(139);
   });
 });

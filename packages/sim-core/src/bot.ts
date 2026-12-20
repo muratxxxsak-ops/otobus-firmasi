@@ -154,9 +154,9 @@ function hatAc(w: World, f: Company, b: Bus): void {
   const m = otobusMusaitlik(w, b);
   const nereden = sehir(w, m.sehirId);
   const kalkisDk = Math.ceil((Math.max(w.dakika, m.enErkenDk) + 120) / 30) * 30;
-  // Adaylar: çekim havuzu en büyük şehirler (100-900 km)
+  // Adaylar: çekim havuzu en büyük şehirler (100-900 km). Botlar ilçelere hat açmaz: ilçeler oyuncuya rakibi az pazar bırakır.
   const adaylar = Object.values(w.sehirler)
-    .filter((c) => c.id !== nereden.id && !c.feribot && !c.yurtDisi)
+    .filter((c) => c.id !== nereden.id && !c.feribot && !c.yurtDisi && !c.il)
     .map((c) => {
       const km = roadKm(nereden, c);
       return { c, km, havuz: km >= 100 && km <= 900 ? gunlukHavuz(nereden, c, km) * Math.sqrt(km) : 0 };

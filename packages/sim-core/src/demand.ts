@@ -15,7 +15,7 @@ export function takvimCarpani(g: number, varis: City, etkinlikVar: boolean): num
   let c = 1;
   if (haftaSonuMu(g)) c *= t.haftaSonu;
   if (bayram(g)) c *= t.bayram;
-  if (yazTatiliMi(g) && SAHIL_ILLERI.has(varis.id)) c *= t.yazTatiliSahil;
+  if (yazTatiliMi(g) && SAHIL_ILLERI.has(varis.il ?? varis.id)) c *= t.yazTatiliSahil;
   if (etkinlikVar) c *= t.etkinlik;
   return c;
 }

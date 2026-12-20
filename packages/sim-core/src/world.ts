@@ -56,7 +56,7 @@ export function createWorld(tohum: number, sehirler: City[] = loadAllCities()): 
 }
 
 /** Eski sürüm kayıtlarını yeni sürüme taşır (eksik alanlar varsayılanla doldurulur). */
-export const KAYIT_SURUMU = 9;
+export const KAYIT_SURUMU = 10;
 
 export function kayitGoc(w: World): World {
   const v = w as unknown as { surum: number };
@@ -104,6 +104,8 @@ export function kayitGoc(w: World): World {
   for (const f of w.firmalar) f.izinler ??= [];
   // v9: reklam ve sadakat
   for (const f of w.firmalar) { f.reklamlar ??= []; f.sadakat ??= false; }
+  // v10: ilçe durakları ve yeni yurt dışı şehirleri (eski kayıtta olmayan şehirler eklenir)
+  if (v.surum < 10) for (const c of loadAllCities()) w.sehirler[c.id] ??= c;
   // v8: firma kimliği
   w.firmalar.forEach((f, i) => { f.kimlik ??= varsayilanKimlik(w, i); });
   for (const f of w.firmalar) if (!f.hisse.fiyat) { f.hisse.fiyat = hisseFiyatiHesapla(w, f); f.hisse.gecmis = [f.hisse.fiyat]; }
@@ -203,6 +205,7 @@ export function subeFiyati(w: World, f: Company, c: City): number {
   if (f.subeler.length === 0) return 0; // ilk şube her zaman ücretsiz
   const s = balance.sube;
   if (c.yurtDisi) return s.yurtDisi;
+  if (c.il) return s.ilce;
   if (c.nufusBin >= 4000) return s.buyukSehir;
   if (c.nufusBin >= 1000) return s.ortaIl;
   return s.kucukIl;
@@ -1169,6 +1172,7 @@ export function firmaHarfleri(ad: string): string {
 
 /** Yeni otobüs plakası: teslim şehrinin plaka kodu + firma harfleri + sıra numarası (ör. 34 KT 101). */
 export function yeniPlaka(w: World, f: Company, sehirId: string): string {
+  sehirId = w.sehirler[sehirId]?.il ?? sehirId;
   const kod = /^\d+$/.test(sehirId) ? sehirId.padStart(2, "0") : sehirId.slice(0, 2);
   const harf = firmaHarfleri(f.ad);
   const kullanilan = new Set(w.otobusler.map((b) => b.plaka));

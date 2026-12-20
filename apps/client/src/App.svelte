@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { balance, busType, type BusTypeId, type EklentiId, type FuelType, type IkramId } from "@otobus/data";
+  import { balance, busType, type BusTypeId, type City, type EklentiId, type FuelType, type IkramId } from "@otobus/data";
   import {
     adaylar, applyCommand, seferOzeti, otobusDurumu, bakimBilgisi, botlariKur, calisanlar, firmaDegeri, createWorld, durakSaatleri, seferEki, formatZaman, segmentler, giseTahmini, otobusFiyati, otobusMusaitlik,
     step, subeFiyati, Oda, krediLimiti, kontrolAdedi, hisseDegeri, type Command, type SpeedRule, type World,
@@ -312,6 +312,8 @@
   const toplanacak = $derived(gorevlerim.filter((g) => g.durum === "tamam").length);
   const GOREV_BASLIK: Record<string, string> = { gunluk: "Bugünün görevleri", hat: "Hat görevi", personel: "Personel görevi", basarim: "Başarımlar", koleksiyon: "Koleksiyonlar" };
   const kisi = (id?: string) => (id ? world?.personel.find((p) => p.id === id) : undefined);
+  /** Seçim listelerinde ilçe, iliyle birlikte yazılır: "Alanya (Antalya)". */
+  const etiket = (c: City) => (c.ilAdi ? `${c.ad} (${c.ilAdi})` : c.ad);
   const sehirListesi = $derived(world ? Object.values(world.sehirler).sort((a, b) => a.ad.localeCompare(b.ad, "tr")) : []);
 
   /** Aynı komutu art arda verir; kaç tanesinin başarılı olduğunu döner (çok oyunculuda hepsi gönderilir). */
@@ -510,7 +512,7 @@
   <label>İlk yazıhane
     <select bind:value={ilkSube}>
       {#each Object.values(createWorld(1).sehirler).filter((c) => !c.yurtDisi).sort((a, b) => a.ad.localeCompare(b.ad, "tr")) as c}
-        <option value={c.id}>{c.ad}</option>
+        <option value={c.id}>{etiket(c)}</option>
       {/each}
     </select>
   </label>
@@ -963,7 +965,7 @@
       <p>Şubeler: {(ben?.subeler ?? []).map((id) => world!.sehirler[id]?.ad).join(", ")}</p>
       <label>Yeni şube
         <select bind:value={teslimSehir}>
-          {#each sehirListesi.filter((c) => !ben?.subeler.includes(c.id)) as c}<option value={c.id}>{c.ad} · {tl(subeFiyati(world, ben!, c))}</option>{/each}
+          {#each sehirListesi.filter((c) => !ben?.subeler.includes(c.id)) as c}<option value={c.id}>{etiket(c)} · {tl(subeFiyati(world, ben!, c))}</option>{/each}
         </select>
       </label>
       <button class="primary" onclick={() => komut({ tip: "subeAc", firmaId: benimId, sehirId: teslimSehir })}>Şube aç</button>
@@ -974,7 +976,7 @@
       {/if}
       <label>Billboard (o şehirde +%15 bilinirlik, 2 gün)
         <select bind:value={reklamSehir}>
-          {#each sehirListesi as c}<option value={c.id}>{c.ad}</option>{/each}
+          {#each sehirListesi as c}<option value={c.id}>{etiket(c)}</option>{/each}
         </select>
       </label>
       <button onclick={() => { if (komut({ tip: "reklamVer", firmaId: benimId, tur: "billboard", sehirId: reklamSehir })) { mesaj = "Billboard asıldı."; mesajTuru = "bilgi"; } }}>Billboard as · {tl(balance.reklam.billboard.ucret)}</button>
@@ -1001,7 +1003,7 @@
       <label>Acente aç
         <select bind:value={acenteSehir}>
           <option value="">Şehir seç</option>
-          {#each sehirListesi.filter((c) => !ben?.subeler.includes(c.id) && !ben?.acenteler.includes(c.id)) as c}<option value={c.id}>{c.ad}</option>{/each}
+          {#each sehirListesi.filter((c) => !ben?.subeler.includes(c.id) && !ben?.acenteler.includes(c.id)) as c}<option value={c.id}>{etiket(c)}</option>{/each}
         </select>
       </label>
       <button disabled={!acenteSehir} onclick={() => { if (komut({ tip: "acenteAc", firmaId: benimId, sehirId: acenteSehir })) acenteSehir = ""; }}>Acenteyle anlaş</button>
@@ -1133,7 +1135,7 @@
       <p class="ipucu">Görev ödülleri bir günde bilet gelirinin %15'ini geçemez; ödül ana gelirin önüne geçmesin diye.</p>
 
     {:else if sekme === "menu"}
-      {@render alt([["genel", "Genel"], ["kimlik", "Firma kimliği"], ["album", `Albüm (${ben?.ziyaret.filter((id) => SEHIR_KARTLARI[id]).length ?? 0}/102)`], ["ses", "Ses"]], altMenu, (v) => { altMenu = v; if (v === "kimlik") sloganTaslak = ben?.kimlik.slogan ?? ""; })}
+      {@render alt([["genel", "Genel"], ["kimlik", "Firma kimliği"], ["album", `Albüm (${ben?.ziyaret.filter((id) => SEHIR_KARTLARI[id]).length ?? 0}/${Object.keys(SEHIR_KARTLARI).length})`], ["ses", "Ses"]], altMenu, (v) => { altMenu = v; if (v === "kimlik") sloganTaslak = ben?.kimlik.slogan ?? ""; })}
       {#if altMenu === "kimlik" && ben}
         <div class="kart kimlik-onizleme">
           <Logo kimlik={ben.kimlik} harfler={firmaBasHarfleri(ben)} boy={64} />
@@ -1156,7 +1158,7 @@
       {:else if altMenu === "album"}
         <p class="ipucu">Bir şehre ilk seferin ulaşınca o şehrin kartı açılır. Kartlara dokunup tekrar okuyabilirsin.</p>
         <div class="album">
-          {#each Object.values(world.sehirler).sort((a, b) => Number(a.yurtDisi) - Number(b.yurtDisi) || a.ad.localeCompare(b.ad, "tr")) as c (c.id)}
+          {#each Object.values(world.sehirler).filter((c) => SEHIR_KARTLARI[c.id]).sort((a, b) => Number(a.yurtDisi) - Number(b.yurtDisi) || a.ad.localeCompare(b.ad, "tr")) as c (c.id)}
             {@const acik = ben?.ziyaret.includes(c.id)}
             <button class="album-kart" class:kapali={!acik} disabled={!acik} aria-label={`${c.ad} kartı${acik ? "" : " (kapalı)"}`} onclick={() => { acikSehirKarti = c.id; yeniKartMi = false; }}>
               <span class="simge">{acik ? SEHIR_KARTLARI[c.id]?.simge : "❔"}</span><span>{c.ad}</span>

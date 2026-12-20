@@ -11,6 +11,8 @@
 
   /** Gerçek harita: OpenFreeMap (OpenStreetMap verisi, ücretsiz, anahtarsız). */
   const STIL_URL = "https://tiles.openfreemap.org/styles/liberty";
+  /** İlçe duraklarının göründüğü yakınlaştırma düzeyi. */
+  const ILCE_ZUM = 6.3;
   const TURKIYE: [[number, number], [number, number]] = [[25.6, 35.7], [44.9, 42.2]];
 
   /** İnternet yoksa ya da harita sunucusu yanıt vermezse oyun yine çalışsın diye sade yedek stil. */
@@ -33,7 +35,7 @@
       features: Object.values(world.sehirler).map((c) => ({
         type: "Feature",
         id: Number(c.id) || undefined,
-        properties: { id: c.id, ad: c.ad, nufus: c.nufusBin, sube: sube.has(c.id), dis: c.yurtDisi, secili: secili.includes(c.id) },
+        properties: { id: c.id, ad: c.ad, nufus: c.nufusBin, sube: sube.has(c.id), dis: c.yurtDisi, secili: secili.includes(c.id), ilce: !!c.il },
         geometry: { type: "Point", coordinates: [c.lon, c.lat] },
       })),
     };
@@ -109,8 +111,34 @@
         "line-opacity": 0.8,
       },
     });
+    // İlçeler yakınlaşınca görünür (şubesi olan ya da rotaya seçilen ilçe her zaman görünür, aşağıdaki il katmanında).
+    const ilceSuz: maplibregl.FilterSpecification = ["all", ["get", "ilce"], ["!", ["get", "sube"]], ["!", ["get", "secili"]]];
     m.addLayer({
-      id: "sehirler", type: "circle", source: "sehirler", maxzoom: 13,
+      id: "ilceler", type: "circle", source: "sehirler", minzoom: ILCE_ZUM, maxzoom: 13, filter: ilceSuz,
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], ILCE_ZUM, 2.5, 9, 6],
+        "circle-color": "#64748b",
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": 1.2,
+        "circle-opacity": ["interpolate", ["linear"], ["zoom"], ILCE_ZUM, 0, ILCE_ZUM + 0.4, 1],
+        "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], ILCE_ZUM, 0, ILCE_ZUM + 0.4, 1],
+      },
+    });
+    m.addLayer({
+      id: "ilce-adlari", type: "symbol", source: "sehirler", minzoom: ILCE_ZUM + 0.8, filter: ilceSuz,
+      layout: {
+        "text-field": ["get", "ad"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 7, 10, 10, 13],
+        "text-offset": [0, 0.9],
+        "text-anchor": "top",
+        "symbol-sort-key": ["-", 0, ["get", "nufus"]],
+      },
+      paint: { "text-color": "#334155", "text-halo-color": "#ffffff", "text-halo-width": 1.4 },
+    });
+    const ilSuz: maplibregl.FilterSpecification = ["any", ["!", ["get", "ilce"]], ["get", "sube"], ["get", "secili"]];
+    m.addLayer({
+      id: "sehirler", type: "circle", source: "sehirler", maxzoom: 13, filter: ilSuz,
       paint: {
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, ["interpolate", ["linear"], ["get", "nufus"], 50, 3, 15000, 9], 9, ["interpolate", ["linear"], ["get", "nufus"], 50, 7, 15000, 16]],
         "circle-color": ["case", ["get", "sube"], "#f59e0b", ["get", "dis"], "#8b5cf6", "#334155"],
@@ -119,7 +147,7 @@
       },
     });
     m.addLayer({
-      id: "sehir-adlari", type: "symbol", source: "sehirler",
+      id: "sehir-adlari", type: "symbol", source: "sehirler", filter: ilSuz,
       layout: {
         "text-field": ["get", "ad"],
         "text-font": ["Noto Sans Bold"],
@@ -221,9 +249,13 @@
   function enYakinSehir(x: number, y: number): string | null {
     if (!harita) return null;
     let en: string | null = null, mesafe = 28;
+    const ilceGorunur = harita.getZoom() >= ILCE_ZUM + 0.2;
+    const f = world.firmalar.find((x) => x.id === firmaId);
     for (const c of Object.values(world.sehirler)) {
+      if (c.il && !ilceGorunur && !f?.subeler.includes(c.id) && !secili.includes(c.id)) continue;
       const p = harita.project([c.lon, c.lat]);
-      const d = Math.hypot(p.x - x, p.y - y);
+      // İl ile ilçe üst üste düşerse il tercih edilir
+      const d = Math.hypot(p.x - x, p.y - y) + (c.il ? 6 : 0);
       if (d < mesafe) { mesafe = d; en = c.id; }
     }
     return en;
@@ -231,7 +263,7 @@
 
   /** Haritadaki yazılar Türkçe olsun; il merkezlerini bizim katmanımız gösterdiği için haritanın kendi şehir adları gizlenir. */
   function turkcelestir(stil: StyleSpecification): StyleSpecification {
-    const gizle = new Set(["label_city", "label_city_capital", "label_state"]);
+    const gizle = new Set(["label_city", "label_city_capital", "label_state", "label_town"]);
     stil.layers = stil.layers
       .filter((l) => !gizle.has(l.id))
       .map((l) => {

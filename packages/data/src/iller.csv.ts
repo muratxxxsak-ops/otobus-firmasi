@@ -1,4 +1,4 @@
-// Kaynak veri. Düzenlerken sütun sırasını koruyun; testler 81 il ve 21 yurt dışı şehrini doğrular.
+// Kaynak veri. Düzenlerken sütun sırasını koruyun; testler 81 il ve 58 yurt dışı şehrini doğrular.
 export const ILLER_CSV = `
 plaka,ad,bolge,lat,lon,nufus_bin
 1,Adana,Akdeniz,37.00,35.32,2270

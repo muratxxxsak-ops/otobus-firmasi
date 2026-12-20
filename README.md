@@ -7,7 +7,7 @@ Tasarım belgesi ve yapım planı: proje içindeki "Otobüs firması oyunu: tasa
 
 | Paket | İçerik |
 | --- | --- |
-| `packages/data` | 81 il, 21 yurt dışı şehri, otobüs kataloğu, bütün denge sayıları (`balance.ts`) |
+| `packages/data` | 81 il, 175 ilçe, 58 yurt dışı şehri (`tools/durak-bul.mjs` ile OSM konum ve otogarları), otobüs kataloğu, bütün denge sayıları (`balance.ts`) |
 | `apps/client` | Telefon arayüzü (Svelte + Vite). `npm run dev -w @otobus/client` |
 | `packages/sim-core` | Ekrandan bağımsız oyun kuralları: zaman, takvim, sefer, talep, bilet, fiyat kuralları, para defteri, değişmez kurallar |
 

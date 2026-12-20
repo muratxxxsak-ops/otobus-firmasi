@@ -107,6 +107,43 @@ TEB|🧶|İran'ın kuzeybatısında, Türkçe konuşulan tarihi ticaret şehri.|
 TAH|🏙️|İran'ın başkenti, Elburz Dağları'nın eteğinde dev bir şehir.|çelo kebab;gorme sebzi;fesencan|Gülistan Sarayı;Azadi Kulesi;Tahran Kapalı Çarşısı|Gülistan Sarayı UNESCO Dünya Mirası listesindedir.
 AKT|⛴️|Hazar Denizi'nin doğu kıyısında, Kazakistan'ın liman şehri.|beşbarmak;baursak;kımız|Hazar sahili;Mangışlak Yaylası;Şakpak Ata Yeraltı Camii|Aktau'ya Bakü'den Hazar Denizi'ni geçen feribotlarla gidilir.
 ALM|🍎|Kazakistan'ın en büyük şehri, Tanrı Dağları'nın eteğinde.|beşbarmak;manti;Almatı elması|Medeu;Şımbulak;Yirmi Sekiz Panfilovcu Parkı|Almatı'nın adı "elmalı" anlamına gelir; elmanın anavatanlarından biri sayılır.
+EZA|🌹|Trakya Ovası'nda, geniş caddeleri ve ıhlamur ağaçlarıyla bilinen Bulgaristan şehri.|banitsa;kebapçe;şopska salatası|Roma Forumu;Eski Cami;Ayazmoto Parkı|Şehrin ortasındaki Eski Cami, Bulgaristan'ın en eski camilerinden biri sayılır.
+HAS|🕊️|Türkiye sınırına yakın, Bulgaristan'ın güneyinde bir Trakya şehri.|banitsa;kebapçe;kavarma|Meryem Ana Anıtı;Eski Cami;Uzundere|Hasköy'deki Meryem Ana heykeli dünyanın en yüksek Meryem heykellerinden biri olarak kayıtlara geçti.
+KRC|⛰️|Rodop Dağları'nda, Türk nüfusun yoğun yaşadığı Bulgaristan şehri.|börek;kebapçe;Rodop fasulyesi|Perperikon;Kırcaali Barajı;Bölge Tarih Müzesi|Yakınındaki Perperikon, kayalara oyulmuş çok eski bir Trak kutsal kentidir.
+RUS|🌉|Tuna kıyısında, Bulgaristan ile Romanya'yı köprüyle bağlayan liman şehri.|banitsa;Tuna balığı;kebapçe|Tuna Köprüsü;Özgürlük Meydanı;Rusçuk Tarih Müzesi|Rusçuk ile Romanya'daki Yerköy (Giurgiu) arasındaki köprü, Tuna'nın iki ülke arasındaki ilk köprüsüdür.
+PLE|🛡️|Kuzey Bulgaristan'da, 1877 Plevne Savunması'yla tarihe geçen şehir.|banitsa;kebapçe;lyutenitsa|Plevne Panoraması;Kaylaka Parkı;Bölge Tarih Müzesi|Gazi Osman Paşa'nın Plevne Savunması, "Plevne Marşı" ile bugün de anılır.
+SUM|🏰|Kuzeydoğu Bulgaristan'da, büyük camisi ve kalesiyle tanınan şehir.|banitsa;kebapçe;Şumnu birası|Tombul Camii;Şumnu Kalesi;Madara Atlısı|Yakınındaki Madara Atlısı kaya kabartması UNESCO Dünya Mirası listesindedir.
+YAM|🌳|Tunca Nehri kıyısında, Trakya Ovası'nın doğusunda bir Bulgaristan şehri.|banitsa;kebapçe;şopska salatası|Eski Cami;Bezisten;Kabile Antik Kenti|Yanbolu'daki Bezisten, 15. yüzyıldan kalma kapalı bir Osmanlı çarşısıdır.
+TIR|🏯|Yantra Nehri'nin kıvrımlarında, Orta Çağ Bulgar başkenti olan tepe şehri.|banitsa;kavarma;kebapçe|Tsarevets Kalesi;Samovodska Çarşısı;Arbanasi|Tırnova, İkinci Bulgar Devleti döneminde başkentti.
+KAV|⚓|Ege kıyısında, tepedeki kalesi ve su kemeriyle bilinen liman şehri.|balık;gyros;bugatsa|Kavala Kalesi;Su Kemeri;Mehmet Ali Paşa'nın evi|Mısır valisi Kavalalı Mehmet Ali Paşa bu şehirde doğdu.
+DED|🗼|Batı Trakya'da, Meriç'e yakın Ege kıyısında bir liman şehri.|balık;gyros;midye|Deniz Feneri;Meriç Deltası;Dadya Ormanı|Şehrin simgesi olan deniz feneri 19. yüzyılda yapıldı.
+LAR|🌾|Teselya Ovası'nın ortasında, Yunanistan'ın büyük tarım şehri.|souvlaki;musakka;pita|Birinci Antik Tiyatro;Alkazar Parkı;Pinios Nehri|Larissa'nın Türkçedeki eski adı Yenişehir'dir.
+DRA|💧|Kuzey Yunanistan'da, kaynak sularıyla bilinen yeşil bir şehir.|börek;gyros;tatlılar|Ayia Varvara Parkı;Alistrati Mağarası;Filippi|Yakınındaki Filippi antik kenti UNESCO Dünya Mirası listesindedir.
+OHR|🏞️|Ohri Gölü kıyısında, kiliseleriyle ünlü bir Balkan şehri.|Ohri alabalığı;tavçe gravçe;burek|Ohri Gölü;Samuil Kalesi;Aziz Yovan Kaneo Kilisesi|Ohri Gölü Avrupa'nın en eski göllerinden biridir ve UNESCO listesindedir.
+BIT|🏛️|Kuzey Makedonya'nın güneyinde, Osmanlı'da Manastır adıyla bilinen şehir.|tavçe gravçe;burek;ayvar|Şirok Sokak;Heraklea Linkestis;Askeri İdadi binası|Atatürk, Manastır Askeri İdadisi'nde okudu.
+PRZ|🕌|Şar Dağları'nın eteğinde, Osmanlı mimarisiyle bilinen Kosova şehri.|flija;burek;Prizren köftesi|Sinan Paşa Camii;Taş Köprü;Prizren Kalesi|Prizren'de Türkçe konuşan bir topluluk yaşar ve Türkçe belediyede resmi dildir.
+TRN|🏙️|Arnavutluk'un başkenti, renkli binalarıyla bilinen bir şehir.|tavë kosi;byrek;fërgesë|İskender Bey Meydanı;Ethem Bey Camii;Dajti Dağı|Tiran'ın kurucusu olarak 17. yüzyılda Süleyman Paşa kabul edilir.
+DRC|🏖️|Adriyatik kıyısında, Arnavutluk'un en büyük limanı.|balık;byrek;tavë kosi|Draç Amfitiyatrosu;Venedik Kulesi;Sahil Bulvarı|Draç Amfitiyatrosu Balkanlar'ın en büyük Roma amfitiyatrolarından biridir.
+BEL|🏰|Sırbistan'ın başkenti, Tuna ile Sava'nın birleştiği yerde.|ćevapi;pljeskavica;burek|Kalemegdan Kalesi;Knez Mihailova Caddesi;Bayraklı Camii|Bayraklı Camii, Belgrad'da bugün açık olan tek camidir.
+NIS|🏯|Güney Sırbistan'da, Nişava Nehri kıyısında bir sanayi şehri.|pljeskavica;burek;ćevapi|Niş Kalesi;Kafatası Kulesi;Mediana|Roma imparatoru Büyük Konstantin Niş'te doğdu.
+NPZ|🕌|Sancak bölgesinin merkezi, Boşnak nüfuslu Sırbistan şehri.|Novi Pazar ćevapi;mantija;burek|Altun-Alem Camii;Eski Çarşı;Sopoćani Manastırı|Şehrin adı Osmanlı döneminde kurulan "yeni pazar"dan gelir.
+TUZ|🧂|Kuzeydoğu Bosna'da, tuz yataklarının üstüne kurulmuş şehir.|ćevapi;burek;baklava|Pannonica Tuz Gölleri;Kapija Meydanı;Turalibey Camii|Şehrin adı, Türkçe "tuz" sözcüğünden gelir.
+POD|🌉|Karadağ'ın başkenti, Moraça Nehri kıyısında.|kačamak;ćevapi;Njeguši peyniri|Binyıl Köprüsü;Eski Şehir (Stara Varoš);Saat Kulesi|Eski şehirdeki Saat Kulesi Osmanlı döneminde yapıldı.
+KOS|⛵|Karadeniz kıyısında, Romanya'nın en büyük limanı.|mici;sarmale;balık|Kumarhane binası;Büyük Mahmudiye Camii;Mamaia Plajı|Büyük Mahmudiye Camii'nin minaresinden bütün liman görülür.
+BRS|🏔️|Karpat Dağları'yla çevrili, Orta Çağ sokaklarıyla ünlü Romanya şehri.|mici;sarmale;papanaşi|Kara Kilise;Konsey Meydanı;Bran Kalesi|Yakınındaki Bran Kalesi, Drakula efsanesiyle bilinir.
+KUT|🏛️|Batı Gürcistan'ın merkezi, Rioni Nehri kıyısında tarihi bir şehir.|İmereti haçapurisi;hinkali;çurçhela|Bagrati Katedrali;Gelati Manastırı;Prometheus Mağarası|Gelati Manastırı UNESCO Dünya Mirası listesindedir.
+AHI|🏰|Türkiye sınırına yakın, büyük kalesiyle bilinen Gürcistan şehri.|haçapuri;hinkali;lobio|Rabati Kalesi;Vardzia;Sapara Manastırı|Ahıska Türkleri bu bölgeden adlarını alır.
+SEK|🏯|Kafkas Dağları'nın eteğinde, İpek Yolu üzerindeki Azerbaycan şehri.|Şeki pitisi;Şeki halvası;dolma|Şeki Han Sarayı;Kervansaray;Kiş Kilisesi|Şeki Han Sarayı'nın renkli cam pencereleri çivi ve yapıştırıcı kullanılmadan yapıldı.
+LEN|🍵|Hazar kıyısında, çay bahçeleriyle bilinen güney Azerbaycan şehri.|levengi;çay;balık|Lenkeran Kalesi;Hirkan Milli Parkı;Deniz Feneri|Lenkeran bölgesi Azerbaycan'ın çay üretiminin merkezidir.
+URM|🏞️|Urmiye Gölü'ne yakın, Türkçe konuşulan İran şehri.|köfte;kebap;Urmiye üzümü|Urmiye Gölü;Cuma Camii;Bend Plajı|Urmiye Gölü, Orta Doğu'nun en büyük göllerinden biridir.
+HOY|🌻|Türkiye sınırına yakın, ayçiçeği tarlalarıyla bilinen İran şehri.|kebap;aş;helva|Şems-i Tebrizi Türbesi;Motalleb Han Camii;Eski Kapılar|Mevlânâ'nın dostu Şems-i Tebrizi'ye ait olduğu söylenen türbe Hoy'dadır.
+ERD|♨️|Sebalan Dağı'nın eteğinde, kaplıcalarıyla ünlü Türkçe konuşulan İran şehri.|Erdebil aşı;bal;helva|Şeyh Safi Türbesi;Sebalan Dağı;Sarein Kaplıcaları|Şeyh Safiyüddin Türbesi UNESCO Dünya Mirası listesindedir.
+KAZ|🕌|Tahran'ın batısında, Safevi döneminde başkentlik yapmış bir İran şehri.|kebap;baklava;fıstıklı tatlılar|Çehel Sütun Sarayı;Cuma Camii;Alamut Kalesi|Kazvin, İsfahan'dan önce Safevi Devleti'nin başkentiydi.
+ZAH|⛰️|Irak'ın kuzeyinde, dağlarla çevrili bir Kürdistan şehri.|dolma;kebap;kubba|Duhok Barajı;Amadiye;Lalış|Habur sınır kapısından en kolay ulaşılan Irak şehirlerinden biridir.
+ERB|🏰|Irak'ın kuzeyinde, şehrin ortasında yükselen tarihi kalesiyle ünlü şehir.|kebap;dolma;kubba|Erbil Kalesi;Kayseri Çarşısı;Minare Parkı|Erbil Kalesi UNESCO Dünya Mirası listesindedir.
+MUS|🕌|Dicle kıyısında, Irak'ın büyük tarihi şehri.|kubba;dolma;kebap|Nebi Yunus;Ninova Harabeleri;Nuri Camii|Dicle'nin karşı kıyısında antik Asur başkenti Ninova'nın kalıntıları bulunur.
+KER|🔥|Irak'ın kuzeyinde, Türkmen nüfusuyla bilinen petrol şehri.|Kerkük kebabı;dolma;kubba|Kerkük Kalesi;Baba Gurgur;Kayseri Çarşısı|Kerkük, Irak Türkmenlerinin en önemli şehirlerinden biridir.
+SUL|🎨|Irak'ın kuzeydoğusunda, dağlarla çevrili bir kültür şehri.|dolma;kebap;kubba|Emna Süreka Müzesi;Goizha Dağı;Süleymaniye Müzesi|Şehir 1784'te Baban beyliği tarafından kuruldu ve adını Süleyman Paşa'dan aldı.
 `;
 
 export const SEHIR_KARTLARI: Record<string, SehirKarti> = Object.fromEntries(

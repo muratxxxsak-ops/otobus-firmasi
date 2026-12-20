@@ -678,3 +678,38 @@ test("adetli otobüs alımı, toplu eklenti ve otobüs otobüs sefer listesi", a
   await page.screenshot({ path: "e2e/sonuc-seferler-grup.png" });
   expect(hatalar).toEqual([]);
 });
+
+test("ilçeler yakınlaşınca görünür, ilçeye sefer açılır, ilçe ilk yazıhane olabilir", async ({ page }) => {
+  const hatalar: string[] = [];
+  page.on("pageerror", (e) => hatalar.push(e.message));
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("İlçe Turizm");
+  const ilk = page.locator("select").first();
+  await expect(ilk.locator("option", { hasText: "Alanya (Antalya)" })).toHaveCount(1);
+  await ilk.selectOption("7");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.getByRole("button", { name: "Satın al" }).click();
+  await page.getByRole("button", { name: "Sefer aç" }).click();
+  const harita = page.locator("div.harita");
+  // Uzaktan ilçeler görünmez
+  await page.evaluate(() => (window as any).__harita.jumpTo({ center: [31.3, 36.8], zoom: 5 }));
+  await page.waitForTimeout(400);
+  const uzak = await page.evaluate(() => (window as any).__harita.queryRenderedFeatures({ layers: ["ilceler"] }).length);
+  expect(uzak).toBe(0);
+  // Yakınlaşınca Alanya, Manavgat görünür
+  await page.evaluate(() => (window as any).__harita.jumpTo({ center: [31.3, 36.8], zoom: 7.6 }));
+  await page.waitForFunction(() => { const m = (window as any).__harita; return !m.isMoving() && m.loaded(); }, null, { timeout: 15_000 });
+  await expect.poll(() => page.evaluate(() => (window as any).__harita.queryRenderedFeatures({ layers: ["ilceler"] }).map((f: any) => f.properties.ad).join(","))).toContain("Alanya");
+  await harita.click({ position: await sehirNoktasi(page, 30.66629, 36.92218) });
+  await harita.click({ position: await sehirNoktasi(page, 31.97777, 36.55387) });
+  await expect(page.locator(".duraklar")).toContainText("Antalya → Alanya");
+  await page.screenshot({ path: "e2e/sonuc-ilce.png" });
+  await page.locator("label", { hasText: "Otobüs" }).locator("select").selectOption({ index: 1 });
+  await expect(page.getByText(/Gişe tahmini: \d+-\d+ yolcu/)).toBeVisible();
+  await page.getByRole("button", { name: "Seferi aç" }).click();
+  await page.getByRole("button", { name: "Seferler" }).click();
+  await expect(page.locator(".sefer").first()).toContainText("Alanya");
+  expect(hatalar).toEqual([]);
+});

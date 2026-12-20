@@ -9,4 +9,6 @@ export const SINIR_KAPILARI: Record<string, { lat: number; lon: number }> = {
   Dilucu: { lat: 39.65, lon: 44.47 },
   Gürbulak: { lat: 39.42, lon: 44.39 },
   Kapıköy: { lat: 38.48, lon: 44.29 },
+  Esendere: { lat: 37.716, lon: 44.6 },
+  Habur: { lat: 37.14, lon: 42.58 },
 };

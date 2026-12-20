@@ -4,6 +4,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { loadAllCities } from "../packages/data/src/cities.ts";
 
+const ANA_YOL_TERCIH_KM = 2; // il yolu düğümü, bu kadar km daha yakın değilse ana yol düğümü seçilir
 const ham = JSON.parse(readFileSync(process.argv[2] ?? "/tmp/yol/ham.json", "utf8"));
 const Q = ham.q;
 const n = ham.d.length / 2;
@@ -56,12 +57,19 @@ for (let s = 0; s < n; s++) if (comp[s] < 0) {
 const BUYUK = boy.indexOf(Math.max(...boy));
 const icinde = (i) => comp[i] === BUYUK;
 
-// Otogarlara en yakın düğümler korunur (rota orada başlar/biter)
+// Otogarlara en yakın düğümler korunur (rota orada başlar/biter). İlçelerde en yakın düğüm çoğu zaman
+// karo sadeleştirmesinde kopmuş bir mahalle yolu olur; birkaç km içindeki ana yol düğümü tercih edilir.
+const sinifi = (i) => { let m = 9; for (let k = 1; k < adj[i].length; k += 2) m = Math.min(m, adj[i][k]); return m; };
 const korunan = new Set();
 for (const c of loadAllCities()) {
   if (c.feribot) continue;
-  let en = -1, ed = Infinity; const cx = c.lon * Q, cy = c.lat * Q, cs = Math.cos(c.lat * Math.PI / 180);
-  for (let i = 0; i < n; i++) { if (!icinde(i)) continue; const d = (Y[i] - cy) ** 2 + ((X[i] - cx) * cs) ** 2; if (d < ed) { ed = d; en = i; } }
+  let en = -1, ep = Infinity; const cx = c.lon * Q, cy = c.lat * Q, cs = Math.cos(c.lat * Math.PI / 180);
+  for (let i = 0; i < n; i++) {
+    if (!icinde(i)) continue;
+    const dkm = Math.sqrt((Y[i] - cy) ** 2 + ((X[i] - cx) * cs) ** 2) / Q * 111;
+    const p = dkm + (sinifi(i) >= 3 ? ANA_YOL_TERCIH_KM : 0);
+    if (p < ep) { ep = p; en = i; }
+  }
   korunan.add(en);
 }
 

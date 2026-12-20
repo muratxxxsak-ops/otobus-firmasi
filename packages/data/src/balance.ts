@@ -96,7 +96,7 @@ export const balance = {
   borsa: { hisseSayisi: 1_000_000, kurucuPayi: 0.6, kontrolPayi: 0.51, komisyon: 0.01, satisBeklemeDk: 60, temettuOrani: 0.1, havaMin: 0.7, havaMax: 1.3, botSatisPrimi: 0.2, gecmisSaat: 72 },
   kredi: { limitOrani: 0.5, gunlukFaiz: 0.02 },
   iflas: { sureDk: 1440, satinAlinanKasaPayi: 0.5 },
-  sube: { kucukIl: 60_000, ortaIl: 90_000, buyukSehir: 120_000, yurtDisi: 150_000, kapatmaIade: 0.4, subesizTalepCarpani: 0.5 },
+  sube: { ilce: 45_000, kucukIl: 60_000, ortaIl: 90_000, buyukSehir: 120_000, yurtDisi: 150_000, kapatmaIade: 0.4, subesizTalepCarpani: 0.5 },
   /** Şube olmayan şehirde bilet satan yerel acente: ucuz kurulur, satış başına komisyon alır. */
   acente: { kurulus: 5_000, komisyon: 0.1, talepCarpani: 0.8 },
   /** Gidiş-dönüş seferinde dönüşün varıştan en az kaç dakika sonra kalkabileceği. */
