@@ -282,7 +282,10 @@
       m.on("click", (e) => { const id = enYakinSehir(e.point.x, e.point.y); if (id) onSehir(id); });
     });
     const zamanlayici = setInterval(guncelle, 250);
-    return () => { iptal = true; clearInterval(zamanlayici); harita?.remove(); harita = null; };
+    // Panel büyüyüp harita küçülünce harita kendini yeni boyuta uydurur
+    const boyut = new ResizeObserver(() => harita?.resize());
+    boyut.observe(kap);
+    return () => { iptal = true; clearInterval(zamanlayici); boyut.disconnect(); harita?.remove(); harita = null; };
   });
 
   // Seçim değişince hemen çiz

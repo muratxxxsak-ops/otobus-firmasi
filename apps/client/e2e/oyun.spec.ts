@@ -225,9 +225,12 @@ test("gidiş-dönüş ve tekrarlı hat açılır, olay kartı seçilebilir", asy
   await page.getByRole("button", { name: "Seferler" }).click();
   await expect(page.getByText(/İstanbul ⇄ Konya/)).toBeVisible();
   const hatKarti = page.getByLabel("Tekrarlı hat");
-  await expect(hatKarti.locator(".kart", { hasText: "Konya → İstanbul" })).toBeVisible();
-  await expect(hatKarti.locator(".kart", { hasText: "İstanbul → Konya" })).toContainText(/Kalkış Gün 1, \d\d:\d\d · tahmini varış Gün/);
-  await expect(hatKarti.locator(".kart", { hasText: "İstanbul → Konya" })).toContainText(/bilet [\d.]+ ₺/);
+  // Otobüsün kartında gidiş ve dönüş tek satır; satıra dokununca ayrıntı açılır
+  await expect(hatKarti.locator(".sefer", { hasText: "Konya → İstanbul" })).toBeVisible();
+  const gidis = hatKarti.locator(".sefer", { hasText: "İstanbul → Konya" });
+  await gidis.locator(".sefer-satir").click();
+  await expect(gidis).toContainText(/Kalkış Gün 1, \d\d:\d\d · tahmini varış Gün/);
+  await expect(gidis).toContainText(/bilet [\d.]+ ₺/);
   await hatKarti.screenshot({ path: "e2e/sonuc-hat-kart.png" });
 
   // Olay kartı: kaydı düzenleyip yoldaki sefere kart ekle
@@ -623,5 +626,52 @@ test("otogarda otobüs yoldan gelip perona yanaşır, yolcular biner, geri manev
   expect([...gorulen].sort()).toEqual(["geliyor", "geri", "gidiyor", "park"]);
   expect(binen).toBeGreaterThan(0);
   await sahne.screenshot({ path: "e2e/sonuc-otogar-cikis.png" });
+  expect(hatalar).toEqual([]);
+});
+
+test("adetli otobüs alımı, toplu eklenti ve otobüs otobüs sefer listesi", async ({ page }) => {
+  const hatalar: string[] = [];
+  page.on("pageerror", (e) => hatalar.push(e.message));
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Toplu Turizm");
+  await page.locator("select").first().selectOption("34");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.getByRole("tab", { name: "Otobüs al" }).click();
+  await page.getByRole("group", { name: "Adet" }).getByRole("button", { name: "3", exact: true }).click();
+  await page.getByRole("button", { name: "3 otobüs satın al" }).click();
+  await expect(page.getByText("3 otobüs alındı")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Otobüslerim (3)" })).toBeVisible();
+  // Toplu eklenti: klima üçüne birden
+  await page.getByRole("tab", { name: "Toplu eklenti" }).click();
+  await page.getByLabel("Toplu eklenti").selectOption("klima");
+  await page.getByRole("button", { name: /Hepsini seç \(3\)/ }).click();
+  const kasa0 = Number((await page.locator(".kasa").innerText()).replace(/[^0-9]/g, ""));
+  await page.getByRole("button", { name: /3 otobüse tak/ }).click();
+  await expect(page.getByText(/Klima: 3 otobüse takıldı/)).toBeVisible();
+  const kasa1 = Number((await page.locator(".kasa").innerText()).replace(/[^0-9]/g, ""));
+  expect(kasa0 - kasa1).toBe(3 * 8_000);
+  await expect(page.getByText("Bütün otobüslerinde Klima var.")).toBeVisible();
+  await page.screenshot({ path: "e2e/sonuc-toplu.png" });
+  // İki otobüse sefer aç: Seferler'de her otobüs tek kart
+  for (const i of [1, 2]) {
+    await page.getByRole("button", { name: "Sefer aç" }).click();
+    const harita = page.locator("div.harita");
+    await harita.click({ position: await sehirNoktasi(page, 28.98, 41.01) });
+    await harita.click({ position: await sehirNoktasi(page, 32.86, 39.93) });
+    await page.locator("label", { hasText: "Otobüs" }).locator("select").selectOption({ index: i });
+    await page.getByRole("button", { name: "Seferi aç" }).click();
+    await expect(page.getByText(/seferi açıldı|Hat açıldı/)).toBeVisible();
+  }
+  await page.getByRole("button", { name: "Seferler" }).click();
+  await expect(page.getByRole("tab", { name: /Açık seferler \(2 otobüs\)/ })).toBeVisible();
+  const kartlar = page.locator(".kart.grup");
+  await expect(kartlar).toHaveCount(2);
+  // Kapalı kart: seferler görünmez; dokununca açılır
+  await expect(kartlar.first().locator(".sefer")).toHaveCount(0);
+  await kartlar.first().locator(".kart-baslik").click();
+  await expect(kartlar.first().locator(".sefer").first()).toBeVisible();
+  await page.screenshot({ path: "e2e/sonuc-seferler-grup.png" });
   expect(hatalar).toEqual([]);
 });

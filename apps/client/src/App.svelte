@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { balance, busType, type BusTypeId, type FuelType, type IkramId } from "@otobus/data";
+  import { balance, busType, type BusTypeId, type EklentiId, type FuelType, type IkramId } from "@otobus/data";
   import {
     adaylar, applyCommand, seferOzeti, otobusDurumu, bakimBilgisi, botlariKur, calisanlar, firmaDegeri, createWorld, durakSaatleri, seferEki, formatZaman, segmentler, giseTahmini, otobusFiyati, otobusMusaitlik,
     step, subeFiyati, Oda, krediLimiti, kontrolAdedi, hisseDegeri, type Command, type SpeedRule, type World,
@@ -23,7 +23,10 @@
   let hiz = $state(1);
   let sekme: "sefer" | "filo" | "personel" | "sube" | "seferler" | "kasa" | "borsa" | "gorev" | "menu" = $state("sefer");
   let acikOtobus = $state("");
-  let altFilo: "liste" | "al" = $state("liste");
+  let altFilo: "liste" | "al" | "toplu" = $state("liste");
+  let alAdet = $state(1);
+  let topluEklenti: string = $state("klima");
+  let topluSecili = $state(new Set<string>());
   let filoFiltre: "hepsi" | "bosta" | "calisiyor" | "bakimda" | "ekipsiz" = $state("hepsi");
   let personelFiltre: "hepsi" | "bosta" | "gorevde" = $state("hepsi");
   const ROL = (r: string) => (r === "sofor" ? "Şoför" : r === "evrak" ? "Evrak memuru" : "Host/hostes");
@@ -258,7 +261,38 @@
   });
   // Dünya yerinde değiştiği için her türetilmiş değer yeni bir kopya döndürür; yoksa Svelte değişikliği görmez.
   const ben = $derived.by(() => { surum; const f = world?.firmalar.find((x) => x.id === benimId); return f ? { ...f, ledger: { ...f.ledger, toplam: { ...f.ledger.toplam } } } : undefined; });
-  const seferlerim = $derived.by(() => { surum; const w = world; return w ? w.seferler.filter((t) => t.firmaId === benimId).reverse().slice(0, 40).map((t) => ({ ...t, ...seferOzeti(w, t) })) : []; });
+  const seferlerim = $derived.by(() => {
+    surum;
+    const w = world;
+    if (!w) return [];
+    const benim = w.seferler.filter((t) => t.firmaId === benimId).reverse();
+    // Açık seferlerin hepsi, bitenlerden son 60'ı
+    let biten = 0;
+    return benim.filter((t) => t.durum === "satista" || t.durum === "yolda" || biten++ < 60).map((t) => ({ ...t, ...seferOzeti(w, t) }));
+  });
+  type SeferSatiri = (typeof seferlerim)[number];
+  /** Açık seferler otobüs otobüs: her otobüs tek kart, içinde sıradaki seferleri. */
+  const seferGruplari = $derived.by(() => {
+    const m = new Map<string, SeferSatiri[]>();
+    for (const t of seferlerim) if (t.durum === "satista" || t.durum === "yolda") m.set(t.otobusId, [...(m.get(t.otobusId) ?? []), t]);
+    return [...m.entries()].map(([otobusId, ts]) => {
+      ts.sort((a, b) => a.kalkisDk - b.kalkisDk);
+      const yolda = ts.find((t) => t.durum === "yolda");
+      return { otobusId, seferler: ts, simdiki: yolda ?? ts[0]!, yolda: !!yolda, hat: hatlarim.find((h) => h.otobusId === otobusId) };
+    }).sort((a, b) => Number(b.yolda) - Number(a.yolda) || a.simdiki.kalkisDk - b.simdiki.kalkisDk);
+  });
+  let seferFiltre: "hepsi" | "yolda" | "satista" | "hat" = $state("hepsi");
+  let acikGrup = $state(new Set<string>());
+  let acikSefer = $state("");
+  function grupAc(id: string) { const s2 = new Set(acikGrup); if (s2.has(id)) s2.delete(id); else s2.add(id); acikGrup = s2; }
+  const kisaSaat = (dk: number) => { const g = Math.floor(dk / 1440) + 1, h = Math.floor((dk % 1440) / 60), d = dk % 60; return `${g === Math.floor(world!.dakika / 1440) + 1 ? "" : `G${g} `}${String(h).padStart(2, "0")}:${String(d).padStart(2, "0")}`; };
+  const rota = (t: { duraklar: string[] }) => t.duraklar.map((id) => world!.sehirler[id]!.ad).join(" → ");
+  function seferDurumu(t: SeferSatiri): string {
+    if (t.durum === "satista") return world!.dakika >= t.kalkisDk ? "Rötar: otobüs önceki seferden dönüyor" : "Satışta";
+    if (t.durum === "yolda") return t.kartId ? "Yolda · kararını bekliyor" : t.beklemeDk > 0 ? `Yolda · bekliyor (${t.beklemeDk} dk)` : "Yolda";
+    return t.durum === "tamamlandi" ? "Tamamlandı" : "İptal";
+  }
+  const ilerleme = (t: SeferSatiri) => Math.max(0, Math.min(1, (world!.dakika - t.kalkisDk) / Math.max(1, t.varisDk - t.kalkisDk)));
   const otobuslerim = $derived.by(() => { surum; const w = world; return w ? w.otobusler.filter((b) => b.firmaId === benimId).map((b) => ({ ...b, hal: otobusDurumu(w, b) })) : []; });
   const personelim = $derived.by(() => { surum; return world ? calisanlar(world, benimId).map((p) => ({ ...p })) : []; });
   const ilan = $derived.by(() => { surum; return world ? adaylar(world).map((p) => ({ ...p })).sort((a, b) => b.yildiz - a.yildiz) : []; });
@@ -279,6 +313,25 @@
   const GOREV_BASLIK: Record<string, string> = { gunluk: "Bugünün görevleri", hat: "Hat görevi", personel: "Personel görevi", basarim: "Başarımlar", koleksiyon: "Koleksiyonlar" };
   const kisi = (id?: string) => (id ? world?.personel.find((p) => p.id === id) : undefined);
   const sehirListesi = $derived(world ? Object.values(world.sehirler).sort((a, b) => a.ad.localeCompare(b.ad, "tr")) : []);
+
+  /** Aynı komutu art arda verir; kaç tanesinin başarılı olduğunu döner (çok oyunculuda hepsi gönderilir). */
+  function topluKomut(cs: Command[]): number {
+    let n = 0;
+    for (const c of cs) if (komut(c)) n++;
+    return n;
+  }
+  function otobusleriAl() {
+    const n = Math.max(1, Math.min(alAdet, balance.filo.maxOtobus - otobuslerim.length));
+    const al = (): Command => ({ tip: "otobusAl", firmaId: benimId, otobusTipi: yeniTip, yakit: yeniYakit, ikinciEl, sehirId: teslimSehir || ben!.subeler[0]! });
+    const alinan = topluKomut(Array.from({ length: n }, al));
+    if (alinan > 0) { altFilo = "liste"; mesaj = alinan === n ? `${alinan} otobüs alındı. Şoför atamayı unutma.` : `${alinan} otobüs alındı, kasa ancak bu kadarına yetti.`; mesajTuru = "bilgi"; }
+  }
+  function topluEklentiTak() {
+    const ids = [...topluSecili];
+    const n = topluKomut(ids.map((id): Command => ({ tip: "eklentiTak", firmaId: benimId, otobusId: id, eklenti: topluEklenti as EklentiId })));
+    topluSecili = new Set();
+    if (n > 0) { mesaj = `${balance.eklentiler.find((e) => e.id === topluEklenti)?.ad}: ${n} otobüse takıldı ya da varınca takılmak üzere sıraya alındı.${n < ids.length ? ` ${ids.length - n} otobüs için kasa yetmedi.` : ""}`; mesajTuru = "bilgi"; }
+  }
 
   function komut(c: Command): boolean {
     if (!world) return false;
@@ -546,7 +599,7 @@
     </div>
   {/if}
 
-  <section class="harita">
+  <section class="harita" class:kucuk={sekme !== "sefer"}>
     <MapView {world} firmaId={benimId} secili={sekme === "sefer" ? duraklar : []} onSehir={sehreDokun} onOtogar={(id) => (otogarSehir = id)} takip={takipSefer} onTakipBitti={() => (takipSefer = "")} />
     {#if otogarSehir && world.sehirler[otogarSehir]}
       <OtogarSahnesi {world} sehirId={otogarSehir} firmaId={benimId} {surum} onKapat={() => (otogarSehir = "")} />
@@ -703,10 +756,9 @@
       <button class="primary" disabled={duraklar.length < 2 || !seciliOtobus} onclick={seferAc}>Seferi aç</button>
 
     {:else if sekme === "seferler"}
-      {#snippet seferKarti(t: (typeof seferlerim)[number])}
-        <div class="kart">
-          <strong>{t.hatYon === "donus" ? "↩ " : t.hatYon === "gidis" ? "→ " : ""}{t.duraklar.map((id) => world!.sehirler[id]!.ad).join(" → ")}</strong>
-          <span>{(surum, t.durum === "satista" ? (world!.dakika >= t.kalkisDk ? "Rötar: otobüs önceki seferden dönüyor" : "Satışta") : t.durum === "yolda" ? (t.kartId ? "Yolda · kararını bekliyor" : t.beklemeDk > 0 ? `Yolda · bekliyor (${t.beklemeDk} dk)` : "Yolda") : t.durum === "tamamlandi" ? "Tamamlandı" : "İptal")}{t.hatYon === "donus" ? " · dönüş" : t.hatYon === "gidis" ? " · gidiş" : ""}</span>
+      {#snippet seferKarti(t: SeferSatiri)}
+        <div class="sefer-detay">
+          <span>{seferDurumu(t)}{t.hatYon === "donus" ? " · dönüş" : t.hatYon === "gidis" ? " · gidiş" : ""}</span>
           <span>Kalkış {formatZaman(t.kalkisDk)} · {t.durum === "tamamlandi" ? "varış" : "tahmini varış"} {formatZaman(t.varisDk)}</span>
           <span>🎫 {t.bilet} / {t.kapasite} bilet satıldı{t.fiyat ? ` · bilet ${tl(t.fiyat)}` : ""}</span>
           <span>Gelir {tl(t.gelir)}{t.durum === "tamamlandi" ? ` · gider ${tl(t.gider)} · kâr ${tl(t.gelir - t.gider)}` : ""}</span>
@@ -716,31 +768,55 @@
           {#if t.durum === "yolda"}<button onclick={() => takipEt(t.id)}>🎥 Haritada takip et</button>{/if}
         </div>
       {/snippet}
-      {@render alt([["aktif", "Açık seferler"], ["gecmis", "Biten seferler"]], altSeferler, (v) => (altSeferler = v))}
-      {#if altSeferler === "aktif"}
-      {#each hatlarim as h (h.id)}
-        <div class="kart hat" aria-label="Tekrarlı hat">
-          <strong>🔁 {h.duraklar.map((id) => world!.sehirler[id]!.ad).join(" ⇄ ")}</strong>
-          <span>Tekrarlı hat · <span class="plaka">{plakasi(h.otobusId)}</span> · {h.tur}. tur</span>
-          <span>Şimdiye kadar: {h.yolcu ?? 0} yolcu · gelir {tl(h.gelir ?? 0)} · kâr {tl(h.net ?? 0)}</span>
-          <span class="ipucu">🔧 Otobüs durumu %60'ın altına inince durakta hızlı servis bakımı kendiliğinden yapılır.</span>
-          {#each seferlerim.filter((t) => t.hatId === h.id && (t.durum === "satista" || t.durum === "yolda")).reverse() as t (t.id)}
-            {@render seferKarti(t)}
-          {/each}
-          <button onclick={() => komut({ tip: "hatKapat", firmaId: benimId, hatId: h.id })}>Hattı durdur (açık seferler tamamlanır)</button>
+      {#snippet seferSatiri(t: SeferSatiri, plakaGoster: boolean)}
+        <div class="sefer" class:acik={acikSefer === t.id}>
+          <button class="sefer-satir" aria-expanded={acikSefer === t.id} onclick={() => (acikSefer = acikSefer === t.id ? "" : t.id)}>
+            <span class="ok">{t.durum === "yolda" ? "🟢" : t.durum === "satista" ? "🎫" : t.durum === "iptal" ? "✖" : "✓"}</span>
+            <span class="saat">{kisaSaat(t.kalkisDk)}</span>
+            <span class="yer">{#if plakaGoster}<span class="plaka">{plakasi(t.otobusId)}</span> {/if}{rota(t)}</span>
+            <span class="sag">{t.durum === "tamamlandi" ? tl(t.gelir - t.gider) : `${t.bilet}/${t.kapasite}`}</span>
+          </button>
+          {#if acikSefer === t.id}{@render seferKarti(t)}{/if}
         </div>
-      {/each}
-      {#each seferlerim.filter((t) => (t.durum === "satista" || t.durum === "yolda") && !hatlarim.some((h) => h.id === t.hatId)) as t (t.id)}
-        {@render seferKarti(t)}
-      {:else}{#if hatlarim.length === 0}<p>Açık sefer yok. "Sefer aç" sekmesinden yeni sefer aç.</p>{/if}{/each}
+      {/snippet}
+      {@render alt([["aktif", `Açık seferler (${seferGruplari.length} otobüs)`], ["gecmis", "Biten seferler"]], altSeferler, (v) => (altSeferler = v))}
+      {#if altSeferler === "aktif"}
+        <div class="filtre" role="group" aria-label="Sefer süzgeci">
+          {#each [["hepsi", `Hepsi ${seferGruplari.length}`], ["yolda", `🟢 Yolda ${seferGruplari.filter((g) => g.yolda).length}`], ["satista", `🎫 Satışta ${seferGruplari.filter((g) => !g.yolda).length}`], ["hat", `🔁 Hatlar ${seferGruplari.filter((g) => g.hat).length}`]] as [k, ad]}
+            <button class:aktif={seferFiltre === k} onclick={() => (seferFiltre = k as typeof seferFiltre)}>{ad}</button>
+          {/each}
+        </div>
+        <p class="ipucu">Her otobüs tek kartta. Seferlerini görmek için otobüse, ayrıntı için sefere dokun.</p>
+        {#each seferGruplari.filter((g) => seferFiltre === "hepsi" || (seferFiltre === "yolda" && g.yolda) || (seferFiltre === "satista" && !g.yolda) || (seferFiltre === "hat" && g.hat)) as g (g.otobusId)}
+          {@const t = g.simdiki}
+          {@const acik = acikGrup.has(g.otobusId) || seferGruplari.length === 1}
+          <div class="kart grup" class:hat={!!g.hat} aria-label={g.hat ? "Tekrarlı hat" : `Otobüs ${plakasi(g.otobusId)} seferleri`}>
+            <button class="kart-baslik" aria-expanded={acik} onclick={() => grupAc(g.otobusId)}>
+              <strong><span class="plaka">{plakasi(g.otobusId)}</span> {g.hat ? `🔁 ${g.hat.duraklar.map((id) => world!.sehirler[id]!.ad).join(" ⇄ ")}` : rota(t)}</strong>
+              <span>{g.yolda ? "🟢" : "🎫"} {seferDurumu(t)} · {g.yolda ? `varış ${kisaSaat(t.varisDk)}` : `kalkış ${kisaSaat(t.kalkisDk)}`} · 🎫 {t.bilet}/{t.kapasite} bilet{g.seferler.length > 1 ? ` · +${g.seferler.length - 1} sefer` : ""} <span class="ac">{acik ? "▲" : "▼"}</span></span>
+              {#if g.yolda}<span class="cubuk"><span style={`width:${Math.round(ilerleme(t) * 100)}%`}></span></span>{/if}
+            </button>
+            {#if acik}
+              {#if g.hat}
+                <span class="ipucu">{g.hat.tur}. tur · şimdiye kadar {g.hat.yolcu ?? 0} yolcu · kâr {tl(g.hat.net ?? 0)} · 🔧 durum %60 altına inince bakım kendiliğinden</span>
+              {/if}
+              {#each g.seferler as s2 (s2.id)}{@render seferSatiri(s2, false)}{/each}
+              {#if g.hat}<button onclick={() => komut({ tip: "hatKapat", firmaId: benimId, hatId: g.hat!.id })}>Hattı durdur (açık seferler tamamlanır)</button>{/if}
+            {/if}
+          </div>
+        {:else}<p>Açık sefer yok. "Sefer aç" sekmesinden yeni sefer aç.</p>{/each}
       {:else}
-      {#each seferlerim.filter((t) => t.durum === "tamamlandi" || t.durum === "iptal") as t (t.id)}
-        {@render seferKarti(t)}
-      {:else}<p>Henüz biten sefer yok.</p>{/each}
+        {@const biten = seferlerim.filter((t) => t.durum === "tamamlandi" || t.durum === "iptal")}
+        {#if biten.length}<p class="ipucu">Son {biten.length} sefer · toplam kâr {tl(biten.reduce((x, t) => x + (t.durum === "tamamlandi" ? t.gelir - t.gider : 0), 0))}. Ayrıntı için dokun.</p>{/if}
+        {#each biten as t, i (t.id)}
+          {@const gun = Math.floor((t.varisDk ?? t.kalkisDk) / 1440) + 1}
+          {#if i === 0 || Math.floor((biten[i - 1]!.varisDk ?? biten[i - 1]!.kalkisDk) / 1440) + 1 !== gun}<h4 class="gun-baslik">Gün {gun}</h4>{/if}
+          {@render seferSatiri(t, true)}
+        {:else}<p>Henüz biten sefer yok.</p>{/each}
       {/if}
 
     {:else if sekme === "filo"}
-      {@render alt([["liste", `Otobüslerim (${otobuslerim.length})`], ["al", "Otobüs al"]], altFilo, (v) => (altFilo = v))}
+      {@render alt([["liste", `Otobüslerim (${otobuslerim.length})`], ["toplu", "Toplu eklenti"], ["al", "Otobüs al"]], altFilo, (v) => (altFilo = v))}
       {#if altFilo === "liste"}
       {@const say = (h: string[]) => otobuslerim.filter((b) => h.includes(b.hal)).length}
       <div class="filtre" role="group" aria-label="Otobüs durumu">
@@ -789,6 +865,30 @@
           {/if}
         </div>
       {:else}<p>Henüz otobüsün yok. "Otobüs al" bölümünden ilk otobüsünü al.</p>{/each}
+      {:else if altFilo === "toplu"}
+      {@const e = balance.eklentiler.find((x) => x.id === topluEklenti)!}
+      {@const uygun = otobuslerim.filter((b) => !b.eklentiler.includes(e.id) && !b.bekleyenEklentiler?.includes(e.id))}
+      <label>Eklenti
+        <select aria-label="Toplu eklenti" bind:value={topluEklenti} onchange={() => (topluSecili = new Set())}>
+          {#each balance.eklentiler as x}<option value={x.id}>{x.ad} · {tl(x.fiyat)}</option>{/each}
+        </select>
+      </label>
+      <p class="ipucu">{e.aciklama}. {otobuslerim.length - uygun.length} otobüste zaten var. Yoldaki otobüslere varınca takılır.</p>
+      <div class="filtre">
+        <button onclick={() => (topluSecili = new Set(uygun.map((b) => b.id)))}>Hepsini seç ({uygun.length})</button>
+        <button onclick={() => (topluSecili = new Set(uygun.filter((b) => b.hal !== "yolda").map((b) => b.id)))}>Sadece duranlar</button>
+        <button onclick={() => (topluSecili = new Set())}>Temizle</button>
+      </div>
+      <div class="secim-listesi">
+        {#each uygun as b (b.id)}
+          <label class="secim">
+            <input type="checkbox" checked={topluSecili.has(b.id)} onchange={() => { const x = new Set(topluSecili); if (x.has(b.id)) x.delete(b.id); else x.add(b.id); topluSecili = x; }} />
+            <span class="plaka">{b.plaka}</span>
+            <span class="yer">{busType(b.tip).ad} · {HAL[b.hal]![0]} {world.sehirler[b.sehirId]?.ad}</span>
+          </label>
+        {:else}<p>Bütün otobüslerinde {e.ad} var.</p>{/each}
+      </div>
+      <button class="primary" disabled={topluSecili.size === 0} onclick={topluEklentiTak}>{topluSecili.size ? `${topluSecili.size} otobüse tak · ${tl(topluSecili.size * e.fiyat)}` : "Otobüs seç"}</button>
       {:else}
       <p class="ipucu">Yeni otobüs pahalı ama sağlamdır; ikinci el ucuzdur, daha sık bakım ister. Otobüs seçtiğin şubede teslim edilir.</p>
       <div class="satir">
@@ -799,8 +899,16 @@
         <label><input type="checkbox" bind:checked={ikinciEl} style="width:auto;min-height:auto" /> İkinci el</label>
         <select bind:value={teslimSehir}>{#each ben?.subeler ?? [] as id}<option value={id}>{world.sehirler[id]?.ad}</option>{/each}</select>
       </div>
-      <p>Fiyat: {ikinciEl ? `${tl(otobusFiyati(yeniTip, yeniYakit, true, 0.55))} - ${tl(otobusFiyati(yeniTip, yeniYakit, true, 0.7))}` : tl(otobusFiyati(yeniTip, yeniYakit, false))}</p>
-      <button class="primary" onclick={() => { if (komut({ tip: "otobusAl", firmaId: benimId, otobusTipi: yeniTip, yakit: yeniYakit, ikinciEl, sehirId: teslimSehir || ben!.subeler[0]! })) { altFilo = "liste"; mesaj = "Otobüs alındı. Şoför atamayı unutma."; mesajTuru = "bilgi"; } }}>Satın al</button>
+      {@const bosYer = balance.filo.maxOtobus - otobuslerim.length}
+      <div class="adet" role="group" aria-label="Adet">
+        <span>Adet</span>
+        <button aria-label="Bir azalt" onclick={() => (alAdet = Math.max(1, alAdet - 1))}>−</button>
+        <b>{alAdet}</b>
+        <button aria-label="Bir artır" onclick={() => (alAdet = Math.min(Math.max(1, bosYer), alAdet + 1))}>+</button>
+        {#each [1, 3, 5, 10] as k}<button class:aktif={alAdet === k} disabled={k > bosYer} onclick={() => (alAdet = k)}>{k}</button>{/each}
+      </div>
+      <p>Fiyat: {ikinciEl ? `${tl(otobusFiyati(yeniTip, yeniYakit, true, 0.55))} - ${tl(otobusFiyati(yeniTip, yeniYakit, true, 0.7))}` : tl(otobusFiyati(yeniTip, yeniYakit, false))}{alAdet > 1 ? ` · ${alAdet} tane: yaklaşık ${tl(alAdet * (ikinciEl ? otobusFiyati(yeniTip, yeniYakit, true, 0.625) : otobusFiyati(yeniTip, yeniYakit, false)))}` : ""}</p>
+      <button class="primary" disabled={bosYer <= 0} onclick={otobusleriAl}>{alAdet > 1 ? `${alAdet} otobüs satın al` : "Satın al"}</button>
       {/if}
 
     {:else if sekme === "personel"}
@@ -1103,7 +1211,10 @@
   .firma strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .zaman { white-space: nowrap; }
   .aktif { background: #f59e0b !important; color: #111827 !important; }
-  .harita { flex: 1 1 45%; min-height: 200px; }
+  .harita { flex: 1 1 45%; min-height: 200px; transition: flex-basis .2s; }
+  /* Sefer aç dışındaki sekmelerde harita küçülür, liste ekranın çoğunu alır */
+  .harita.kucuk { flex: 0 0 24vh; min-height: 130px; }
+  .harita.kucuk ~ .panel { flex: 1 1 auto; }
   nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 6px; background: #111827; }
   nav button { min-height: 36px; padding: 2px 2px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .plaka { display: inline-block; padding: 0 6px; border: 2px solid #1e3a8a; border-left-width: 8px; border-radius: 4px; background: #f8fafc; color: #0f172a; font-family: ui-monospace, monospace; font-weight: 700; font-size: 13px; letter-spacing: 0.5px; }
@@ -1128,7 +1239,26 @@
   .satir { display: flex; gap: 8px; justify-content: space-between; align-items: flex-end; }
   .kart { display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 10px; background: #1e293b; font-size: 14px; }
   .kart.hat { background: #172554; border: 1px solid #1d4ed8; }
-  .kart.hat .kart { background: #1e293b; }
+  .kart.grup { gap: 6px; }
+  .kart-baslik .ac { float: right; opacity: .6; margin-left: 6px; }
+  .cubuk { display: block; width: 100%; height: 4px; border-radius: 2px; background: #334155; overflow: hidden; }
+  .cubuk span { display: block; height: 100%; background: #22c55e; }
+  .sefer { border-radius: 8px; background: rgba(255,255,255,.05); }
+  .sefer.acik { background: rgba(255,255,255,.09); }
+  .sefer-satir { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; padding: 4px 8px; background: none; border: none; color: inherit; text-align: left; font-size: 13px; }
+  .sefer-satir .saat { font-variant-numeric: tabular-nums; opacity: .85; white-space: nowrap; }
+  .sefer-satir .yer { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sefer-satir .sag { white-space: nowrap; font-variant-numeric: tabular-nums; opacity: .9; }
+  .sefer-detay { display: flex; flex-direction: column; gap: 3px; padding: 2px 10px 10px; font-size: 13px; }
+  .adet { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .adet button { min-width: 40px; min-height: 36px; padding: 0 8px; }
+  .adet b { min-width: 24px; text-align: center; font-size: 18px; }
+  .adet button.aktif { background: #f59e0b; color: #111; }
+  .secim-listesi { display: flex; flex-direction: column; gap: 2px; max-height: 45vh; overflow-y: auto; }
+  .secim { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.05); font-size: 13px; }
+  .secim input { width: 22px; height: 22px; min-height: auto; }
+  .secim .yer { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gun-baslik { margin: 8px 0 2px; font-size: 13px; color: #94a3b8; }
   .hata { color: #fca5a5; margin: 0; }
   .bilgi { color: #86efac; margin: 0; }
   .surum { color: #64748b; font-size: 12px; }
