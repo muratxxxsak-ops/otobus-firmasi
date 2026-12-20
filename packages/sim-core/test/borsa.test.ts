@@ -124,6 +124,34 @@ describe("borsa", () => {
     sorunsuz(w);
   });
 
+  it("otobüssüz kalan ve kasası yetmeyen oyuncuya banka kredisiyle otobüs verir", () => {
+    const { w, abi } = ikiInsan();
+    w.otobusler = w.otobusler.filter((b) => b.firmaId !== abi.id);
+    w.seferler = w.seferler.filter((t) => t.firmaId !== abi.id);
+    post(abi, w.dakika, "diger", -abi.kasa + 40_000, "deneme gideri");
+    runChecked(w, 1440 - (w.dakika % 1440) + 1);
+    const bus = w.otobusler.filter((b) => b.firmaId === abi.id);
+    expect(bus).toHaveLength(1);
+    expect(abi.borc).toBeGreaterThan(0);
+    expect(w.haberler.some((h) => h.metin.includes("banka") && h.metin.includes(bus[0]!.plaka))).toBe(true);
+    sorunsuz(w);
+  });
+
+  it("uyuyan firmaya maaş, faiz, sigorta işlemez; banka süresi durur", () => {
+    const { w, abi } = ikiInsan();
+    ok(w, { tip: "krediCek", firmaId: abi.id, tutar: 10_000 });
+    ok(w, { tip: "firmaUyku", firmaId: abi.id, uyku: true });
+    post(abi, w.dakika, "diger", -abi.kasa - 1_000, "deneme gideri");
+    const kasa = abi.kasa;
+    runChecked(w, 3 * 1440);
+    expect(abi.kasa).toBe(kasa);
+    expect(w.otobusler.filter((b) => b.firmaId === abi.id)).toHaveLength(3);
+    ok(w, { tip: "firmaUyku", firmaId: abi.id, uyku: false });
+    runChecked(w, 1440 + 60);
+    expect(abi.kasa).toBeGreaterThanOrEqual(0);
+    sorunsuz(w);
+  });
+
   it("şube bota satılır ya da kardeşe teklif edilir; kapatınca %40 döner", () => {
     const { w, abi, kardes } = ikiInsan();
     botlariKur(w, 1, "orta");

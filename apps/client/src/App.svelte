@@ -263,6 +263,17 @@
   const personelim = $derived.by(() => { surum; return world ? calisanlar(world, benimId).map((p) => ({ ...p })) : []; });
   const ilan = $derived.by(() => { surum; return world ? adaylar(world).map((p) => ({ ...p })).sort((a, b) => b.yildiz - a.yildiz) : []; });
   const haberler = $derived.by(() => { surum; return (world?.haberler ?? []).slice(0, 6).map((h) => ({ ...h })); });
+  // Çok oyunculuda dönünce "sen yokken" özeti
+  let sonDonus = "";
+  $effect(() => {
+    const ad = ben?.ad;
+    const h = haberler.find((x) => ad && x.metin.startsWith(`${ad} geri döndü`));
+    if (h && h.metin + h.dakika !== sonDonus && world!.dakika - h.dakika < 60) {
+      mesaj = `Hoş geldin! ${h.metin.slice(ad!.length + 1)}`;
+      mesajTuru = "bilgi";
+      sonDonus = h.metin + h.dakika;
+    }
+  });
   const gorevlerim = $derived.by(() => { surum; return (ben?.gorevler ?? []).map((g) => ({ ...g })); });
   const toplanacak = $derived(gorevlerim.filter((g) => g.durum === "tamam").length);
   const GOREV_BASLIK: Record<string, string> = { gunluk: "Bugünün görevleri", hat: "Hat görevi", personel: "Personel görevi", basarim: "Başarımlar", koleksiyon: "Koleksiyonlar" };
@@ -514,12 +525,15 @@
   {#if oda}
     <button class="oda-serit" onclick={() => (sekme = "menu")} aria-label="Oda bilgisi">
       <span>🔗 Oda <b>{odaBilgisi()?.kod}</b></span>
-      {#each oyuncular as o}<span class:cevrimdisi={!o.cevrimici}>{o.cevrimici ? "🟢" : "⚪"} {o.ad}{o.oid === oda.kurucuId ? " ⭐" : ""}</span>{/each}
+      {#each oyuncular as o}<span class:cevrimdisi={!o.cevrimici}>{o.cevrimici ? "🟢" : world.firmalar.some((f) => f.sahip === o.oid && f.uyku) ? "💤" : "⚪"} {o.ad}{o.oid === oda.kurucuId ? " ⭐" : ""}</span>{/each}
       {#if benimHizim !== etkinHiz}<span class="ipucu">{benimHizim === 0 ? "Durması için ikiniz de ❚❚ demelisiniz" : "Hız en yavaş isteyene göre"}</span>{/if}
     </button>
   {/if}
   {#if ben && ben.kasa < 0}
     <button class="kasa-uyari" onclick={() => (sekme = "kasa")}>⚠️ Kasa eksi! {ben.eksiDk !== undefined ? `${Math.max(0, Math.ceil((ben.eksiDk + balance.iflas.sureDk - world.dakika) / 60))} oyun saati` : "1 oyun günü"} içinde düzelmezse banka önce kredi verir, yetmezse otobüs satar. Dokun: Kasa</button>
+  {/if}
+  {#if ben && otobuslerim.length === 0 && personelim.length > 0 && ben.kasa >= 0}
+    <button class="kasa-uyari" onclick={() => (sekme = "personel")}>⚠️ Otobüsün yok ama {personelim.length} çalışanın maaş alıyor (günde {personelim.reduce((s, p) => s + p.maas, 0).toLocaleString("tr-TR")} ₺). Gerekmeyenleri çıkar ya da otobüs al. Parası yetmezse banka gün başında kredili otobüs verir.</button>
   {/if}
   {#if kodGoster && oda}
     <div class="kod-kutusu" role="dialog" aria-label="Oda kodu">
@@ -709,6 +723,7 @@
           <strong>🔁 {h.duraklar.map((id) => world!.sehirler[id]!.ad).join(" ⇄ ")}</strong>
           <span>Tekrarlı hat · <span class="plaka">{plakasi(h.otobusId)}</span> · {h.tur}. tur</span>
           <span>Şimdiye kadar: {h.yolcu ?? 0} yolcu · gelir {tl(h.gelir ?? 0)} · kâr {tl(h.net ?? 0)}</span>
+          <span class="ipucu">🔧 Otobüs durumu %60'ın altına inince durakta hızlı servis bakımı kendiliğinden yapılır.</span>
           {#each seferlerim.filter((t) => t.hatId === h.id && (t.durum === "satista" || t.durum === "yolda")).reverse() as t (t.id)}
             {@render seferKarti(t)}
           {/each}
@@ -1060,7 +1075,7 @@
       {#if oda}
         <div class="kart">
           <strong>Oda {odaBilgisi()?.kod}</strong>
-          {#each oyuncular as o}<span>{o.cevrimici ? "🟢" : "⚪"} {o.ad}{o.oid === oda.kurucuId ? " · oyunu bu telefon yürütüyor ⭐" : ""}{o.cevrimici ? "" : " · çevrimdışı (firması kendi kurallarıyla çalışmaya devam eder)"}</span>{/each}
+          {#each oyuncular as o}<span>{o.cevrimici ? "🟢" : "⚪"} {o.ad}{o.oid === oda.kurucuId ? " · oyunu bu telefon yürütüyor ⭐" : ""}{o.cevrimici ? "" : world.firmalar.some((f) => f.sahip === o.oid && f.uyku) ? " · çevrimdışı 💤 firması uyuyor: seferleri sürer, maaş, faiz ve sigorta işlemez, banka bekler" : " · çevrimdışı"}</span>{/each}
           <span class="ipucu">Biri çıkarsa oyun durmaz, diğer telefon yürütmeye devam eder. İkiniz de çıkarsanız oyun kaldığı yerde bekler.</span>
           <button onclick={odadanCik}>Odadan çık (oda silinmez, kodla geri dönebilirsin)</button>
         </div>
@@ -1078,12 +1093,13 @@
 <style>
   .baslangic { padding: 24px; display: flex; flex-direction: column; gap: 14px; max-width: 480px; margin: auto; }
   label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: #94a3b8; flex: 1; }
-  header { display: flex; justify-content: space-between; align-items: center; padding: calc(env(safe-area-inset-top) + 6px) 8px 6px; gap: 6px; background: #111827; font-size: 14px; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: calc(env(safe-area-inset-top) + 4px) 8px 6px; gap: 4px 6px; background: #111827; font-size: 14px; }
   .kasa { color: #fbbf24; font-weight: 600; white-space: nowrap; }
   .zaman { font-variant-numeric: tabular-nums; font-size: 14px; }
   .hizlar { display: flex; gap: 4px; }
   .hizlar button { padding: 0 4px; min-width: 38px; }
-  .firma { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .firma { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; flex: 1 0 100%; }
+  .firma > span { white-space: nowrap; flex-shrink: 0; }
   .firma strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .zaman { white-space: nowrap; }
   .aktif { background: #f59e0b !important; color: #111827 !important; }

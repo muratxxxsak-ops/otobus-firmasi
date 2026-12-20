@@ -73,6 +73,23 @@ describe("tekrarlı hat", () => {
     expect(hatSeferleri().every((t) => onceki.has(t.id))).toBe(true);
   });
 
+  it("hattaki otobüs yıpranınca durakta kendiliğinden bakım alır; rötar sonraki turlara taşınmaz", () => {
+    const { w, firmaId, otobusler } = ornekDunya(4);
+    const b = w.otobusler.find((x) => x.id === otobusler[0])!;
+    const hatId = ok(w, { tip: "hatAc", firmaId, otobusId: b.id, duraklar: ["34", "16"], kalkisDk: 120, hiz: "normal", donusBeklemeDk: 30, tekrarBeklemeDk: 60 });
+    b.durum = 30;
+    // İlk gidişe 5 saat rötar
+    runChecked(w, 121 - w.dakika);
+    const ilk = w.seferler.find((t) => t.hatId === hatId && t.durum === "yolda")!;
+    ilk.beklemeDk = 300;
+    runChecked(w, 3 * 1440);
+    expect(b.durum).toBeGreaterThan(60);
+    expect(firma(w, firmaId)!.ledger.toplam.bakim ?? 0).toBeLessThan(0);
+    // Sonraki turların kalkışı rötarı hesaba katar: hiçbir sefer kalkış saatinden 3 saatten fazla geç kalkmaz
+    const gec = w.seferler.filter((t) => t.hatId === hatId && t !== ilk && t.durum === "satista" && w.dakika - t.kalkisDk > 180);
+    expect(gec).toEqual([]);
+  });
+
   it("aynı otobüs iki tekrarlı hatta olamaz", () => {
     const { w, firmaId, otobusler } = ornekDunya(5);
     ok(w, { tip: "hatAc", firmaId, otobusId: otobusler[0]!, duraklar: ["34", "16"], kalkisDk: 120, hiz: "normal", donusBeklemeDk: 30, tekrarBeklemeDk: 60 });

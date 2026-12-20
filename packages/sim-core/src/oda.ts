@@ -116,6 +116,7 @@ export function dunyaOzeti(w: World): string {
 /** Komut başka oyuncunun firmasına dokunuyor mu? */
 function yetkiHatasi(w: World, o: string, c: Command): string | undefined {
   if (c.tip === "firmaKur") return undefined;
+  if (c.tip === "firmaUyku") return "Bu komutu yalnızca oda verir";
   const firmaId = (c as { firmaId?: string }).firmaId;
   const f = w.firmalar.find((x) => x.id === firmaId);
   if (!f || f.sahip !== o) return "Bu firma senin değil";
@@ -406,6 +407,7 @@ export class Oda {
       this.kirli = true;
     }
     this.bekleyen = [];
+    this.uykuDenetle(simdi);
     const hiz = this.etkinHiz(simdi);
     if (hiz !== this.durum.hiz) { this.durum.hiz = hiz; this.kirli = true; }
     if (hiz > 0) {
@@ -415,6 +417,25 @@ export class Oda {
     }
     this.onDegisim?.();
     if (this.kirli || this.kayitGerekli || simdi - this.sonYazma >= NABIZ_MS) void this.yaz();
+  }
+
+  /** Sahibi çevrimdışı olan oyuncu firması uyur, dönünce uyanır (günlüğe yazılır, iki telefonda aynı işler). */
+  private uykuIlk = 0;
+  private uykuDenetle(simdi: number): void {
+    // Kuruculuğun ilk anlarında oyuncu nabızları henüz gelmemiş olabilir
+    if (!this.uykuIlk) this.uykuIlk = simdi;
+    if (simdi - this.uykuIlk < OYUNCU_ZAMAN_ASIMI_MS) return;
+    for (const f of this.w.firmalar) {
+      if (!f.insan || !f.sahip) continue;
+      const o = this.oyuncular[f.sahip];
+      const cevrimici = f.sahip === this.oid || (!!o && simdi - o.nabiz < OYUNCU_ZAMAN_ASIMI_MS);
+      if (!!f.uyku === !cevrimici) continue;
+      const c: Command = { tip: "firmaUyku", firmaId: f.id, uyku: !cevrimici };
+      const e: LogKaydi = { s: ++this.durum.logSon, d: this.w.dakika, o: this.oid, i: `uyku-${f.id}-${this.durum.logSon}`, c };
+      this.durum.log.push(JSON.stringify(e));
+      this.uygula(e);
+      this.kirli = true;
+    }
   }
 
   private async yaz(): Promise<void> {

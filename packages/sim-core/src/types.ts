@@ -55,6 +55,10 @@ export interface Company {
   borc: number;
   /** Kasa eksiye düştüğü dakika (1 gün süre tanınır). */
   eksiDk?: number;
+  /** Çok oyunculuda sahibi çevrimdışıyken firma uyur: sabit giderler ve banka süresi durur. */
+  uyku?: boolean;
+  /** Uykuya daldığı an ve o andaki kasa ("sen yokken" özeti için). */
+  uykuBas?: { dk: number; kasa: number };
   /** Süren reklam kampanyaları (bilinirlik). */
   reklamlar: Reklam[];
   /** Sadakat kartı kuruldu mu. */

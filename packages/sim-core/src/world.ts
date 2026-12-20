@@ -13,7 +13,7 @@ import {
 } from "./ekonomi.js";
 import { botAdimi, personelTransferi } from "./bot.js";
 import { feribotKuraliHatasi, feribotSegmentleri, feribotUcreti, gerekenIzinler, sinirEkSureleri, sinirGecisi, sinirKarari, sinirNoktalari } from "./sinir.js";
-import { BORSA_KOMUTLARI, borsaGunBasi, borsaKomutu, borsaSaatlik, hisseFiyatiHesapla, iflasKontrol, yeniHisse, type BorsaKomutu } from "./borsa.js";
+import { BORSA_KOMUTLARI, bankaKurtarma, borsaGunBasi, borsaKomutu, borsaSaatlik, hisseFiyatiHesapla, iflasKontrol, yeniHisse, type BorsaKomutu } from "./borsa.js";
 import { bosGun, gorevDegistir, gorevGunBasi, gorevleriGuncelle, gorevTopla, ilkGorevler, kaliciGorevler, seferGorevleri } from "./gorev.js";
 import { dakikaOlayi, havaEtkisi, havaUret, kartUygula, kartZamanAsimi, molaKontrol, olayBaslat, sigortaPrimi, surusBaglami } from "./olaylar.js";
 
@@ -161,6 +161,8 @@ export function sehir(w: World, id: string): City {
 export type Command =
   | { tip: "firmaKur"; ad: string; insan: boolean; ilkSube: string; /** Çok oyunculuda firmanın sahibi olan oyuncu. */ sahip?: string }
   | { tip: "firmaKimlik"; firmaId: string; kimlik: Partial<FirmaKimligi> }
+  /** Yalnızca oda kurucusunun telefonu üretir: sahibi çevrimdışı olan firma uyur ya da uyanır. */
+  | { tip: "firmaUyku"; firmaId: string; uyku: boolean }
   | { tip: "otobusAl"; firmaId: string; otobusTipi: BusTypeId; yakit: FuelType; ikinciEl: boolean; sehirId: string }
   | { tip: "subeAc"; firmaId: string; sehirId: string }
   | {
@@ -309,6 +311,7 @@ export function applyCommand(w: World, cmd: Command): Result {
       const f = firma(w, cmd.firmaId);
       if (!f) return hata("Firma bulunamadı");
       if (!f.subeler.includes(cmd.sehirId)) return hata("Otobüs sadece şubesi olan bir şehre teslim edilir");
+      if (!balance.filo.tipler.some((t) => t.id === cmd.otobusTipi)) return hata("Bilinmeyen otobüs tipi");
       if (w.otobusler.filter((b) => b.firmaId === f.id).length >= balance.filo.maxOtobus) {
         return hata(`En fazla ${balance.filo.maxOtobus} otobüs olabilir`);
       }
@@ -588,6 +591,24 @@ export function applyCommand(w: World, cmd: Command): Result {
       f.sigorta = cmd.sigorta;
       return { ok: true };
     }
+    case "firmaUyku": {
+      const f = firma(w, cmd.firmaId);
+      if (!f || !f.insan) return hata("Firma bulunamadı");
+      if (!!f.uyku === cmd.uyku) return { ok: true };
+      if (cmd.uyku) {
+        f.uyku = true;
+        f.uykuBas = { dk: w.dakika, kasa: f.kasa };
+        haberEkle(w, "firma", `${f.ad} çevrimdışı: sahibi dönene kadar maaş, faiz ve sigorta işlemez, banka beklemede`);
+      } else {
+        delete f.uyku;
+        const b = f.uykuBas;
+        delete f.uykuBas;
+        const fark = b ? f.kasa - b.kasa : 0;
+        const sure = b ? Math.round((w.dakika - b.dk) / 60) : 0;
+        haberEkle(w, "firma", `${f.ad} geri döndü: yokken ${sure} oyun saati geçti, kasa ${fark >= 0 ? "+" : ""}${fark.toLocaleString("tr-TR")} ₺`);
+      }
+      return { ok: true };
+    }
     case "firmaKimlik": {
       const f = firma(w, cmd.firmaId);
       if (!f) return hata("Firma bulunamadı");
@@ -641,8 +662,10 @@ function hattiSurdur(w: World, t: Trip): void {
   if (!h?.aktif) return;
   const don = t.esSeferId ? sefer(w, t.esSeferId) : undefined;
   if (!don) return;
+  // Bu tur rötarlı kalktıysa sonraki tur o kadar geç planlanır: rötar turdan tura taşınmaz, yeni biletler gerçek saate satılır
+  const rotar = Math.max(0, w.dakika - t.kalkisDk);
   const r = applyCommand(w, {
-    tip: "seferAc", firmaId: f.id, otobusId: h.otobusId, duraklar: h.duraklar, kalkisDk: don.planlananVarisDk + h.tekrarBeklemeDk,
+    tip: "seferAc", firmaId: f.id, otobusId: h.otobusId, duraklar: h.duraklar, kalkisDk: don.planlananVarisDk + rotar + h.tekrarBeklemeDk,
     hiz: h.hiz, ikram: h.ikram, donus: { beklemeDk: h.donusBeklemeDk },
   });
   if (r.ok) {
@@ -916,9 +939,22 @@ function seferBitir(w: World, t: Trip, f: Company): void {
     h.yolcu = (h.yolcu ?? 0) + t.biletler.filter((x) => !x.gelmeyecek).length;
     h.gelir = (h.gelir ?? 0) + t.gelir;
     h.net = (h.net ?? 0) + t.gelir - t.gider;
+    hatBakimi(w, f, otobus(w, t.otobusId)!);
   }
   t.ozet = { bilet: t.biletler.length, yolcu: t.biletler.filter((x) => !x.gelmeyecek).length };
   t.biletler = [];
+}
+
+/** Tekrarlı hattaki otobüs hiç boş kalmadığı için durum %60'ın altına inince durakta hızlı servis bakımı yapılır (%25 pahalı, beklemeden). */
+function hatBakimi(w: World, f: Company, b: Bus): void {
+  if (b.durum >= 60) return;
+  const ucret = Math.round(bakimBilgisi(b).ucret * 1.25);
+  if (f.kasa < ucret) {
+    if (f.insan) haberEkle(w, "firma", `${f.ad}: ${b.plaka} hatta yıprandı (durum %${Math.round(b.durum)}) ama kasada bakım parası yok`);
+    return;
+  }
+  post(f, w.dakika, "bakim", -ucret, `${b.plaka} hat hızlı servis bakımı`);
+  b.durum = 100;
 }
 
 function kalkis(w: World, t: Trip): void {
@@ -961,8 +997,10 @@ export function step(w: World): void {
     havaUret(w);
     sigortaPrimi(w);
     personelTransferi(w);
-    // 3 günden eski biten seferler arşivden düşer (listeler ve hesaplar hızlı kalsın)
-    w.seferler = w.seferler.filter((t) => (t.durum !== "tamamlandi" && t.durum !== "iptal") || (t.varisDk ?? t.kalkisDk) > w.dakika - 3 * 1440);
+    bankaKurtarma(w);
+    // Eski biten seferler arşivden düşer (listeler ve hesaplar hızlı kalsın): botlarda 3, oyuncularda 10 gün
+    const insan = new Set(w.firmalar.filter((f) => f.insan).map((f) => f.id));
+    w.seferler = w.seferler.filter((t) => (t.durum !== "tamamlandi" && t.durum !== "iptal") || (t.varisDk ?? t.kalkisDk) > w.dakika - (insan.has(t.firmaId) ? 10 : 3) * 1440);
   }
   // Botların biten seferlerinden yalnızca son 10'u tutulur (kararları için yeter; kayıt küçük kalır).
   if (w.dakika % 360 === 0) arsivBuda(w);
@@ -1112,9 +1150,9 @@ function arsivBuda(w: World): void {
   const tut = new Set<Trip>();
   for (let i = w.seferler.length - 1; i >= 0; i--) {
     const t = w.seferler[i]!;
-    if (!bot.has(t.firmaId) || (t.durum !== "tamamlandi" && t.durum !== "iptal")) { tut.add(t); continue; }
+    if (t.durum !== "tamamlandi" && t.durum !== "iptal") { tut.add(t); continue; }
     const n = sayac.get(t.firmaId) ?? 0;
-    if (n < 10) tut.add(t);
+    if (n < (bot.has(t.firmaId) ? 10 : 80)) tut.add(t);
     sayac.set(t.firmaId, n + 1);
   }
   if (tut.size !== w.seferler.length) w.seferler = w.seferler.filter((t) => tut.has(t));

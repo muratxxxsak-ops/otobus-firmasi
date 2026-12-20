@@ -2,7 +2,7 @@ import { expect, test, devices } from "@playwright/test";
 
 test.use({ ...devices["iPhone 13"], browserName: "chromium", launchOptions: { executablePath: "/usr/bin/google-chrome", args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 
-test.setTimeout(120_000);
+test.setTimeout(180_000);
 
 test("iki telefon aynı odada oynar; kurucu çıkınca diğeri devralır", async ({ context }) => {
   const hatalar: string[] = [];
@@ -61,6 +61,9 @@ test("iki telefon aynı odada oynar; kurucu çıkınca diğeri devralır", async
   await expect(kardes.getByLabel("Oda bilgisi")).toContainText("Kardes ⭐", { timeout: 25000 });
   const once = await dk(kardes);
   await expect.poll(() => dk(kardes), { timeout: 10000 }).not.toBe(once);
+  // Çevrimdışı kalan abinin firması uyur: listede 💤 görünür, haber bandına düşer
+  await expect(kardes.getByLabel("Oda bilgisi")).toContainText("💤 Abi", { timeout: 50000 });
+  await expect(kardes.getByLabel("Haber bandı")).toContainText("Abi Turizm çevrimdışı");
   await kardes.screenshot({ path: "e2e/sonuc-cok.png" });
   expect(hatalar).toEqual([]);
 });

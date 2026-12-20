@@ -63,6 +63,7 @@ function gunBasi(w: World, yeniId: (onek: string) => string): void {
   const g = gun(w.dakika);
   // Maaşlar
   for (const f of w.firmalar) {
+    if (f.uyku) continue;
     const c = calisanlar(w, f.id);
     const toplam = c.reduce((s, p) => s + p.maas, 0);
     if (toplam > 0) post(f, w.dakika, "personel", -toplam, `${c.length} çalışanın günlük maaşı`);
@@ -71,8 +72,9 @@ function gunBasi(w: World, yeniId: (onek: string) => string): void {
   for (const p of [...w.personel]) {
     if (p.firmaId === null || p.moral >= balance.personel.istifaMoral) continue;
     if (p.otobusId && otobusMesgul(w, p.otobusId)) continue;
-    if (!chance(w.rng, balance.personel.istifaOlasilik)) continue;
     const f = w.firmalar.find((x) => x.id === p.firmaId);
+    if (f?.uyku) continue;
+    if (!chance(w.rng, balance.personel.istifaOlasilik)) continue;
     personeliBirak(w, p);
     if (f?.insan) haberEkle(w, "personel", `${f.ad}: ${p.ad} yorgunluktan istifa etti`);
   }

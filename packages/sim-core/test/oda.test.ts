@@ -76,6 +76,32 @@ describe("çok oyunculu oda", () => {
     expect(b.w.seferler.some((t) => t.firmaId === b.firmam!.id && t.durum !== "satista")).toBe(true);
   });
 
+  it("çevrimdışı oyuncunun firması uyur (maaş işlemez), dönünce uyanır; iki dünya aynı kalır", async () => {
+    const { ortam, a, b, sonuclar } = await ikiOyuncu();
+    const i1 = b.gonder({ tip: "personelAl", firmaId: b.firmam!.id, personelId: b.w.personel.find((p) => p.firmaId === null && p.rol === "sofor")!.id });
+    await sonucuBekle([a, b], ortam, sonuclar, [i1]);
+    expect(sonuclar.get(i1)?.ok).toBe(true);
+    // Kardeş uygulamayı kapattı: sadece kurucu çalışır
+    await tur([a], ortam, 60);
+    const fk = a.w.firmalar.find((f) => f.sahip === "kardes")!;
+    expect(fk.uyku).toBe(true);
+    expect(a.w.firmalar.find((f) => f.sahip === "abi")!.uyku).toBeUndefined();
+    const kasa = fk.kasa;
+    // Bir oyun günü geçsin: kardeşin maaşı kesilmez
+    const hedef = a.w.dakika + 1500;
+    while (a.w.dakika < hedef) await tur([a], ortam, 50);
+    expect(a.w.firmalar.find((f) => f.sahip === "kardes")!.kasa).toBe(kasa);
+    // Kendi uyku komutunu gönderemez
+    const i2 = b.gonder({ tip: "firmaUyku", firmaId: b.firmam!.id, uyku: true });
+    await sonucuBekle([a, b], ortam, sonuclar, [i2]);
+    expect(sonuclar.get(i2)?.ok).toBe(false);
+    await tur([a, b], ortam, 10);
+    expect(a.w.firmalar.find((f) => f.sahip === "kardes")!.uyku).toBeUndefined();
+    while (b.w.dakika < a.w.dakika) await tur([b], ortam, 1);
+    expect(dunyaOzeti(b.w)).toBe(dunyaOzeti(a.w));
+    expect(checkInvariants(a.w)).toEqual([]);
+  });
+
   it("başkasının firmasına komut verilemez", async () => {
     const { ortam, a, b, sonuclar } = await ikiOyuncu();
     const id = b.gonder(otobusAl(a, "34"));

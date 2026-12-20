@@ -6,7 +6,7 @@ import { balance, busType } from "@otobus/data";
 import { haberEkle, personeliBirak } from "./ekonomi.js";
 import { post } from "./ledger.js";
 import type { Bus, Company, World } from "./types.js";
-import { firma, sehir, subeFiyati, yeniId, yeniPlaka, type Result } from "./world.js";
+import { firma, otobusFiyati, sehir, subeFiyati, yeniId, yeniPlaka, type Result } from "./world.js";
 
 const B = () => balance.borsa;
 const hata = (m: string): Result => ({ ok: false, hata: m });
@@ -88,7 +88,7 @@ export function borsaGunBasi(w: World): void {
         if (g) post(g, w.dakika, "temettu", pay, `${f.ad} temettüsü`);
       }
     }
-    if (f.borc > 0) {
+    if (f.borc > 0 && !f.uyku) {
       const faiz = Math.round(f.borc * balance.kredi.gunlukFaiz);
       post(f, w.dakika, "faiz", -faiz, "Kredi faizi");
     }
@@ -100,6 +100,8 @@ export function borsaGunBasi(w: World): void {
 export function iflasKontrol(w: World): void {
   for (const f of [...w.firmalar]) {
     if (f.kasa >= 0) { f.eksiDk = undefined; continue; }
+    // Uyuyan firmanın banka süresi işlemez (sahibi dönünce kaldığı yerden devam eder)
+    if (f.uyku) { if (f.eksiDk !== undefined) f.eksiDk++; continue; }
     f.eksiDk ??= w.dakika;
     if (f.eksiDk === w.dakika && f.insan) haberEkle(w, "firma", `${f.ad}: kasa eksiye düştü! 1 gün içinde düzelmezse banka otobüs satar`);
     if (w.dakika - f.eksiDk < balance.iflas.sureDk || (w.dakika - f.eksiDk) % 60 !== 0) continue;
@@ -122,6 +124,24 @@ export function iflasKontrol(w: World): void {
     } else if (otobusleri(w, f).length === 0) {
       iflas(w, f);
     }
+  }
+}
+
+/** Otobüssüz kalan ve kasası en ucuz otobüse yetmeyen oyuncuya banka, kredisiyle ikinci el bir otobüs verir. */
+export function bankaKurtarma(w: World): void {
+  const fiyat = otobusFiyati("2+2", "dizel", true, 0.6);
+  for (const f of w.firmalar) {
+    if (!f.insan || f.uyku || f.kasa < 0 || otobusleri(w, f).length > 0 || f.kasa >= fiyat) continue;
+    const sehir = f.subeler[0] ?? "06";
+    post(f, w.dakika, "kredi", fiyat, "Banka kurtarma kredisi: ikinci el otobüs");
+    post(f, w.dakika, "otobus-alim", -fiyat, "Kurtarma kredisiyle ikinci el otobüs");
+    f.borc += fiyat;
+    const b: Bus = {
+      id: yeniId(w, "B"), plaka: yeniPlaka(w, f, sehir), firmaId: f.id, tip: "2+2", yakit: "dizel",
+      durum: 60, sehirId: sehir, toplamKm: 0, eklentiler: [],
+    };
+    w.otobusler.push(b);
+    haberEkle(w, "firma", `${f.ad}: otobüsün kalmadı, banka ${fiyat.toLocaleString("tr-TR")} ₺ krediyle ${b.plaka} plakalı ikinci el otobüsü verdi`);
   }
 }
 

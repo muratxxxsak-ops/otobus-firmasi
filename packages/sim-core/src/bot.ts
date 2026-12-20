@@ -219,6 +219,7 @@ export function personelTransferi(w: World): void {
       !(p.otobusId && w.seferler.some((t) => t.otobusId === p.otobusId && (t.durum === "satista" || t.durum === "yolda"))));
     if (!hedef) continue;
     const eski = w.firmalar.find((x) => x.id === hedef.firmaId)!;
+    if (eski.uyku) continue;
     const b = hedef.otobusId ? w.otobusler.find((x) => x.id === hedef.otobusId) : undefined;
     if (b?.soforId === hedef.id) b.soforId = undefined;
     if (b?.hostesId === hedef.id) b.hostesId = undefined;

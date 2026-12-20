@@ -288,6 +288,7 @@ export function kartZamanAsimi(w: World): void {
 /** Gün başı: sigorta primi. */
 export function sigortaPrimi(w: World): void {
   for (const f of w.firmalar) {
+    if (f.uyku) continue;
     const n = w.otobusler.filter((b) => b.firmaId === f.id).length;
     const s = balance.sigorta[f.sigorta];
     if (n > 0) post(f, w.dakika, "sigorta", -n * s.gunlukPrimOtobus, `${s.ad} primi (${n} otobüs)`);
