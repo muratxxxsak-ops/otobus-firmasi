@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import { createWorld, cikisYolu, gelisYolu, geriManevra, kapiNoktalari, OTOBUS_BOY, OTOBUS_EN, otogarPlani, otogarTipi, parkYeri, peronSayisi, yolNoktasi, type PlanNokta, type OtogarTipi } from "../src/index.js";
+
+function icinde(p: PlanNokta, poly: PlanNokta[]): boolean {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i]!, b = poly[j]!;
+    if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) c = !c;
+  }
+  return c;
+}
+/** Park etmiş otobüsün dört köşesi. */
+function koseler(m: PlanNokta, aci: number): PlanNokta[] {
+  const fx = Math.cos(aci), fy = Math.sin(aci), sx = -fy, sy = fx;
+  return [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => ({ x: m.x + (fx * a! * OTOBUS_BOY) / 2 + (sx * b! * OTOBUS_EN) / 2, y: m.y + (fy * a! * OTOBUS_BOY) / 2 + (sy * b! * OTOBUS_EN) / 2 }));
+}
+function cakisir(a: PlanNokta[], b: PlanNokta[]): boolean {
+  for (const poly of [a, b]) for (let i = 0; i < 4; i++) {
+    const p1 = poly[i]!, p2 = poly[(i + 1) % 4]!;
+    const ax = -(p2.y - p1.y), ay = p2.x - p1.x;
+    const pa = a.map((p) => p.x * ax + p.y * ay), pb = b.map((p) => p.x * ax + p.y * ay);
+    if (Math.max(...pa) < Math.min(...pb) || Math.max(...pb) < Math.min(...pa)) return false;
+  }
+  return true;
+}
+
+describe("otogar planı", () => {
+  const w = createWorld(1);
+  const sehirler = Object.values(w.sehirler);
+  it("tanınmış otogarlar kendi biçiminde: Konya U, Ankara iki yanlı, İstanbul avlulu halka", () => {
+    expect(otogarTipi(w.sehirler["42"]!)).toBe("u");
+    expect(otogarTipi((w.sehirler["6"] ?? w.sehirler["06"])!)).toBe("cift");
+    expect(otogarTipi(w.sehirler["34"]!)).toBe("halka");
+    expect(new Set(sehirler.map((c) => otogarTipi(c))).size).toBe(5);
+  });
+
+  for (const tip of ["duz", "cift", "u", "halka", "yay"] as OtogarTipi[]) {
+    it(`${tip}: her peron sayısında otobüsler sığar, çakışmaz, yollar ekrandan gelip perona varır`, () => {
+      const ornekler = new Map<number, (typeof sehirler)[number]>();
+      for (const c of sehirler) ornekler.set(peronSayisi(c), c);
+      for (const [k, c] of ornekler) {
+        const p = otogarPlani(c, tip);
+        expect(p.peronlar).toHaveLength(k);
+        const govdeler = p.peronlar.map((x) => { const pk = parkYeri(x); return koseler(pk.merkez, pk.aci); });
+        for (let i = 0; i < k; i++) {
+          const ad = `${tip} ${k} peron ${i + 1}`;
+          for (const q of govdeler[i]!) {
+            expect(q.x > 0 && q.x < p.W && q.y > 0 && q.y < p.yol.y - p.yol.genislik / 2, `${ad} dışarı taşıyor`).toBe(true);
+            expect(p.binalar.some((b) => icinde(q, b)), `${ad} binaya giriyor`).toBe(false);
+          }
+          for (let j = i + 1; j < k; j++) expect(cakisir(govdeler[i]!, govdeler[j]!), `${tip} ${k}: peron ${i + 1} ve ${j + 1} çakışıyor`).toBe(false);
+          const pr = p.peronlar[i]!;
+          const pk = parkYeri(pr);
+          const g = gelisYolu(p, pr);
+          const bas = yolNoktasi(g, 0), son = yolNoktasi(g, g.boy);
+          expect(bas.x < 0 || bas.x > p.W, `${ad} ekran dışından gelmiyor`).toBe(true);
+          expect(Math.hypot(son.x - pk.merkez.x, son.y - pk.merkez.y)).toBeLessThan(1);
+          expect(Math.cos(son.aci - pk.aci), `${ad} burnu kaldırıma bakmıyor`).toBeGreaterThan(0.98);
+          const gm = geriManevra(p, pr), cy = cikisYolu(p, pr);
+          expect(Math.cos(yolNoktasi(gm, 0).aci - pk.aci)).toBeGreaterThan(0.98);
+          const cs = yolNoktasi(cy, cy.boy);
+          expect(cs.x < 0 || cs.x > p.W, `${ad} ekrandan çıkmıyor`).toBe(true);
+          for (const yol of [g, gm, cy]) for (let m = 0; m < yol.boy; m += 8) {
+            const q = yolNoktasi(yol, m);
+            expect(p.binalar.some((b) => icinde(q, b)), `${ad}: yol binadan geçiyor (${q.x.toFixed(0)},${q.y.toFixed(0)})`).toBe(false);
+          }
+          const { kapi } = kapiNoktalari(pr);
+          expect(Number.isFinite(kapi.x + kapi.y)).toBe(true);
+        }
+      }
+    });
+  }
+});

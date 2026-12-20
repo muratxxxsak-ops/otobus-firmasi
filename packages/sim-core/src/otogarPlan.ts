@@ -1,0 +1,408 @@
+/**
+ * Otogar sahnesinin kuş bakışı planı: bina, kaldırım, avlu, peronlar ve otobüslerin izlediği yollar.
+ * Saf geometri (çizim yok); arayüz bu planı tuvale çizer ve otobüsleri yollarda yürütür.
+ * Birimler: otobüs boyu 48, eni 12 (≈ 12 m × 3 m).
+ */
+import type { City } from "@otobus/data";
+import { otogarBoyu, peronSayisi } from "./kimlik.js";
+
+export type OtogarTipi = "duz" | "cift" | "u" | "halka" | "yay";
+export interface PlanNokta { x: number; y: number }
+export interface PeronYeri {
+  no: number;
+  /** Otobüsün burnunun dayandığı kaldırım noktası. */
+  c: PlanNokta;
+  /** Kaldırımdan avluya doğru birim yön (otobüs park edince burnu -n yönüne bakar). */
+  n: PlanNokta;
+  /** Hangi rotadan girip çıkılır. */
+  rota: number;
+}
+export interface PlanRota {
+  /** Ekran dışından avluya giriş. */
+  giris: PlanNokta[];
+  /** Avlu içindeki tek yönlü şerit. */
+  serit: PlanNokta[];
+  /** Avludan ekran dışına çıkış. */
+  cikis: PlanNokta[];
+}
+export interface Sus { tur: "agac" | "cami" | "havuz" | "taksi" | "otopark"; x: number; y: number; r: number; aci?: number }
+export interface OtogarPlani {
+  tip: OtogarTipi;
+  W: number;
+  H: number;
+  /** Bina çatıları (çokgen). */
+  binalar: PlanNokta[][];
+  /** Peron önü yaya kaldırımı ve saçak (çokgen). */
+  kaldirimlar: PlanNokta[][];
+  /** Otobüs avlusu asfaltı (çokgen). */
+  avlular: PlanNokta[][];
+  /** Şehir yolu: alt kenarı boyunca, iki şerit. */
+  yol: { y: number; genislik: number };
+  rotalar: PlanRota[];
+  peronlar: PeronYeri[];
+  /** Yolcuların girip çıktığı bina kapıları. */
+  kapilar: PlanNokta[];
+  susler: Sus[];
+  /** Çatıdaki otogar adı yazısı. */
+  tabela: PlanNokta & { aci: number; boy: number };
+}
+
+export const OTOBUS_BOY = 48;
+export const OTOBUS_EN = 12;
+const P = 21; // peron aralığı
+const L = OTOBUS_BOY;
+const SERIT = L * 1.9; // kaldırımdan şeride uzaklık
+const KALDIRIM = 12;
+const YOL_GEN = 34;
+
+const ONCELIK: Record<string, OtogarTipi> = { "34": "halka", "06": "cift", "42": "u", "35": "yay", "16": "u", "01": "cift", "07": "yay", "27": "u" };
+
+function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+/** Şehrin otogar tipi: tanınmış otogarlar kendi biçiminde (Konya U, Ankara AŞTİ iki yanlı, İstanbul Esenler avlulu), diğerleri boyuna göre. */
+export function otogarTipi(c: City): OtogarTipi {
+  const o = ONCELIK[c.id] ?? ONCELIK[c.id.padStart(2, "0")];
+  if (o) return o;
+  const b = otogarBoyu(c);
+  const h = hash(c.id);
+  if (b === "kucuk") return h % 3 === 0 ? "yay" : "duz";
+  if (b === "orta") return (["duz", "yay", "u"] as const)[h % 3]!;
+  if (b === "buyuk") return (["u", "cift", "yay"] as const)[h % 3]!;
+  return h % 2 ? "halka" : "cift";
+}
+
+const n = (x: number, y: number): PlanNokta => ({ x, y });
+const dikdortgen = (x1: number, y1: number, x2: number, y2: number): PlanNokta[] => [n(x1, y1), n(x2, y1), n(x2, y2), n(x1, y2)];
+
+/** Kaldırım boyunca `k` peron dizer. */
+function sirala(out: PeronYeri[], k: number, bas: PlanNokta, t: PlanNokta, yon: PlanNokta, rota: number): void {
+  for (let i = 0; i < k; i++) out.push({ no: 0, c: n(bas.x + t.x * P * (i + 0.5), bas.y + t.y * P * (i + 0.5)), n: yon, rota });
+}
+
+function yolEkle(H: number) { return { y: H - YOL_GEN / 2 - 6, genislik: YOL_GEN }; }
+
+function duz(k: number): OtogarPlani {
+  const W = Math.max(320, k * P + 140), H = 300;
+  const yol = yolEkle(H);
+  const binaY = 84, curb = binaY + KALDIRIM, serit = curb + SERIT;
+  const x0 = (W - k * P) / 2;
+  const peronlar: PeronYeri[] = [];
+  sirala(peronlar, k, n(x0, curb), n(1, 0), n(0, 1), 0);
+  const alt = yol.y + 8, ust = yol.y - 8;
+  return {
+    tip: "duz", W, H, yol, peronlar,
+    binalar: [dikdortgen(x0 - 20, 22, x0 + k * P + 20, binaY)],
+    kaldirimlar: [dikdortgen(x0 - 26, binaY, x0 + k * P + 26, curb)],
+    avlular: [dikdortgen(18, curb, W - 18, yol.y - YOL_GEN / 2)],
+    rotalar: [{ giris: [n(-70, alt), n(30, alt)], serit: [n(30, serit + 22), n(30, serit), n(W - 30, serit), n(W - 30, serit + 22)], cikis: [n(W - 30, alt), n(W + 70, alt)] }],
+    kapilar: [n(x0 + k * P * 0.25, binaY), n(x0 + k * P * 0.75, binaY)],
+    susler: [
+      ...[0, 1, 2, 3].map((i) => ({ tur: "agac" as const, x: 14 + i * 2, y: 30 + i * 16, r: 9 })),
+      ...[0, 1, 2, 3].map((i) => ({ tur: "agac" as const, x: W - 14 - i * 2, y: 30 + i * 16, r: 9 })),
+      { tur: "taksi", x: x0 - 16, y: ust - 30, r: 0, aci: 0 }, { tur: "taksi", x: x0 + 12, y: ust - 30, r: 0, aci: 0 },
+    ],
+    tabela: { x: W / 2, y: (22 + binaY) / 2, aci: 0, boy: 14 },
+  };
+}
+
+function cift(k: number): OtogarPlani {
+  const kUst = Math.ceil(k / 2), kAlt = k - kUst;
+  const uz = Math.max(kUst, kAlt) * P;
+  const W = Math.max(360, uz + 170);
+  const binaUst = 30 + SERIT + KALDIRIM + 20, binaAlt = binaUst + 58;
+  const H = binaAlt + KALDIRIM + SERIT + 74;
+  const yol = yolEkle(H);
+  const x0 = (W - uz) / 2;
+  const curbU = binaUst - KALDIRIM, curbA = binaAlt + KALDIRIM;
+  const peronlar: PeronYeri[] = [];
+  // Ankara AŞTİ gibi: uzun binanın bir yanı kalkış, öbür yanı varış katı; burada iki yanda da peron var
+  sirala(peronlar, kUst, n(x0, curbU), n(1, 0), n(0, -1), 1);
+  sirala(peronlar, kAlt, n(x0, curbA), n(1, 0), n(0, 1), 0);
+  const alt = yol.y + 8;
+  const sU = curbU - SERIT, sA = curbA + SERIT;
+  return {
+    tip: "cift", W, H, yol, peronlar,
+    binalar: [dikdortgen(x0 - 24, binaUst, x0 + uz + 24, binaAlt)],
+    kaldirimlar: [dikdortgen(x0 - 30, curbU, x0 + uz + 30, binaUst), dikdortgen(x0 - 30, binaAlt, x0 + uz + 30, curbA)],
+    avlular: [dikdortgen(14, 14, W - 14, yol.y - YOL_GEN / 2)],
+    rotalar: [
+      { giris: [n(-70, alt), n(30, alt)], serit: [n(30, sA + 24), n(30, sA), n(W - 30, sA), n(W - 30, sA + 24)], cikis: [n(W - 30, alt), n(W + 70, alt)] },
+      { giris: [n(-70, alt), n(24, alt)], serit: [n(24, sA), n(24, sU), n(W - 24, sU), n(W - 24, sA)], cikis: [n(W - 24, alt), n(W + 70, alt)] },
+    ],
+    kapilar: [n(x0 + uz * 0.2, binaUst), n(x0 + uz * 0.6, binaUst), n(x0 + uz * 0.4, binaAlt), n(x0 + uz * 0.8, binaAlt)],
+    susler: [
+      { tur: "agac", x: 40, y: (binaUst + binaAlt) / 2, r: 11 }, { tur: "agac", x: W - 40, y: (binaUst + binaAlt) / 2, r: 11 },
+      { tur: "otopark", x: W / 2, y: 10, r: 0 },
+    ],
+    tabela: { x: W / 2, y: (binaUst + binaAlt) / 2, aci: 0, boy: 16 },
+  };
+}
+
+function u(k: number): OtogarPlani {
+  // Konya otogarı gibi: U biçimli bina, peronlar U'nun iç kenarında, ortada otobüs avlusu ve bahçe
+  let kTop = Math.max(2, Math.round(k * 0.36));
+  let kYan = Math.ceil((k - kTop) / 2);
+  kTop = k - 2 * kYan;
+  if (kTop < 2) { kYan = Math.floor((k - 2) / 2); kTop = k - 2 * kYan; }
+  const kanat = 56; // bina kalınlığı
+  const ic = kanat + KALDIRIM; // kaldırım çizgisi
+  const kose = L + 14;
+  const W = Math.max(380, kTop * P + 2 * (ic + kose));
+  const yanUz = kYan * P;
+  const H = ic + kose + yanUz + 16 + 78 + YOL_GEN;
+  const yol = yolEkle(H);
+  const xs = ic + kose + (W - 2 * (ic + kose) - kTop * P) / 2;
+  const ys = ic + kose;
+  const peronlar: PeronYeri[] = [];
+  sirala(peronlar, kYan, n(ic, ys), n(0, 1), n(1, 0), 0);
+  sirala(peronlar, kTop, n(xs, ic), n(1, 0), n(0, 1), 0);
+  sirala(peronlar, kYan, n(W - ic, ys + yanUz), n(0, -1), n(-1, 0), 0);
+  const sx1 = ic + SERIT, sx2 = W - ic - SERIT, sy = ic + SERIT;
+  const kanatAlt = ys + yanUz + 16;
+  const alt = yol.y + 8;
+  const gir = sx1 - 30, cik = sx2 + 30;
+  return {
+    tip: "u", W, H, yol, peronlar,
+    binalar: [[n(0, 0), n(W, 0), n(W, kanatAlt), n(W - kanat, kanatAlt), n(W - kanat, kanat), n(kanat, kanat), n(kanat, kanatAlt), n(0, kanatAlt)]],
+    kaldirimlar: [[n(kanat, kanat), n(W - kanat, kanat), n(W - kanat, kanatAlt), n(W - ic, kanatAlt), n(W - ic, ic), n(ic, ic), n(ic, kanatAlt), n(kanat, kanatAlt)]],
+    avlular: [[n(ic, ic), n(W - ic, ic), n(W - ic, kanatAlt), n(W - 4, kanatAlt + 8), n(W - 4, yol.y - YOL_GEN / 2), n(4, yol.y - YOL_GEN / 2), n(4, kanatAlt + 8), n(ic, kanatAlt)]],
+    rotalar: [{
+      giris: [n(-70, alt), n(gir, alt)],
+      serit: [n(gir, kanatAlt + 10), n(sx1, kanatAlt - 10), n(sx1, sy), n(sx2, sy), n(sx2, kanatAlt - 10), n(cik, kanatAlt + 10)],
+      cikis: [n(cik, alt), n(W + 70, alt)],
+    }],
+    kapilar: [n(W / 2 - 40, kanat), n(W / 2 + 40, kanat), n(kanat, ys + yanUz / 2), n(W - kanat, ys + yanUz / 2)],
+    susler: [
+      { tur: "havuz", x: W / 2, y: (sy + kanatAlt) / 2 + 10, r: Math.min(26, (sx2 - sx1) / 6) },
+      ...[0.3, 0.7].flatMap((fx) => [0.35, 0.75].map((fy) => ({ tur: "agac" as const, x: sx1 + (sx2 - sx1) * fx, y: sy + (kanatAlt - sy) * fy + 10, r: 10 }))),
+      { tur: "taksi", x: W / 2 - 30, y: yol.y - YOL_GEN / 2 - 12, r: 0, aci: 0 }, { tur: "taksi", x: W / 2, y: yol.y - YOL_GEN / 2 - 12, r: 0, aci: 0 }, { tur: "taksi", x: W / 2 + 30, y: yol.y - YOL_GEN / 2 - 12, r: 0, aci: 0 },
+    ],
+    tabela: { x: W / 2, y: kanat / 2, aci: 0, boy: 15 },
+  };
+}
+
+function halka(k: number): OtogarPlani {
+  // İstanbul Esenler gibi: dört yanı bina, içi otobüs avlusu, ortada cami ve bahçe; giriş-çıkış alt kanattaki kapıdan
+  const kapiBos = 5; // alt kenarda kapı için boş bırakılan peron sayısı
+  const yanK = Math.ceil((k + kapiBos) / 4);
+  const kanat = 54, ic = kanat + KALDIRIM, kose = L + 12;
+  const kenar = yanK * P + 2 * kose;
+  const W = Math.max(400, kenar + 2 * ic), Hb = Math.max(400, kenar + 2 * ic);
+  const H = Hb + YOL_GEN + 26;
+  const yol = yolEkle(H);
+  const peronlar: PeronYeri[] = [];
+  const x0 = ic + kose + (W - 2 * (ic + kose) - yanK * P) / 2;
+  const y0 = ic + kose + (Hb - 2 * (ic + kose) - yanK * P) / 2;
+  sirala(peronlar, yanK, n(x0, ic), n(1, 0), n(0, 1), 0); // üst
+  sirala(peronlar, yanK, n(W - ic, y0), n(0, 1), n(-1, 0), 0); // sağ
+  const altK = Math.max(0, k - 3 * yanK);
+  // Alt kenar: ortada kapı; peronlar iki yana
+  const altSag = Math.ceil(altK / 2), altSol = altK - altSag;
+  const kapiX = W / 2;
+  sirala(peronlar, altSag, n(x0 + yanK * P, Hb - ic), n(-1, 0), n(0, -1), 0);
+  sirala(peronlar, altSol, n(kapiX - 2 * P, Hb - ic), n(-1, 0), n(0, -1), 0);
+  sirala(peronlar, yanK, n(ic, y0 + yanK * P), n(0, -1), n(1, 0), 0); // sol
+  while (peronlar.length > k) peronlar.pop();
+  const s = ic + SERIT;
+  const alt = yol.y + 8;
+  const kp1 = kapiX - 16, kp2 = kapiX + 16;
+  return {
+    tip: "halka", W, H, yol, peronlar,
+    binalar: [
+      [n(0, 0), n(W, 0), n(W, Hb), n(kp2 + 22, Hb), n(kp2 + 22, Hb - kanat), n(W - kanat, Hb - kanat), n(W - kanat, kanat), n(kanat, kanat), n(kanat, Hb - kanat), n(kp1 - 22, Hb - kanat), n(kp1 - 22, Hb), n(0, Hb)],
+    ],
+    kaldirimlar: [[n(kanat, kanat), n(W - kanat, kanat), n(W - kanat, Hb - kanat), n(kp2 + 22, Hb - kanat), n(kp2 + 22, Hb - ic), n(W - ic, Hb - ic), n(W - ic, ic), n(ic, ic), n(ic, Hb - ic), n(kp1 - 22, Hb - ic), n(kp1 - 22, Hb - kanat), n(kanat, Hb - kanat)]],
+    avlular: [dikdortgen(ic, ic, W - ic, Hb - ic), dikdortgen(kp1 - 22, Hb - ic, kp2 + 22, yol.y - YOL_GEN / 2)],
+    rotalar: [{
+      giris: [n(-70, alt), n(kp1, alt)],
+      serit: [n(kp1, Hb - s), n(s, Hb - s), n(s, s), n(W - s, s), n(W - s, Hb - s), n(kp2, Hb - s)],
+      cikis: [n(kp2, alt), n(W + 70, alt)],
+    }],
+    kapilar: [n(W / 2, kanat), n(kanat, Hb / 2), n(W - kanat, Hb / 2), n(W * 0.25, Hb - kanat), n(W * 0.75, Hb - kanat)],
+    susler: [
+      { tur: "cami", x: W / 2, y: Hb / 2, r: Math.min(40, (W - 2 * s) / 5) },
+      ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => ({ tur: "agac" as const, x: W / 2 + a! * (W - 2 * s) * 0.3, y: Hb / 2 + b! * (Hb - 2 * s) * 0.3, r: 11 })),
+    ],
+    tabela: { x: W / 2, y: kanat / 2, aci: 0, boy: 16 },
+  };
+}
+
+function yay(k: number): OtogarPlani {
+  // Yay biçimli bina: peronlar içbükey yüzde yelpaze gibi açılır
+  const aci0 = Math.PI * 1.12, aci1 = Math.PI * 1.88; // üst yay
+  const R = Math.max(170, (k * P) / (aci1 - aci0) + 4);
+  const W = 2 * (R + 70);
+  const cx = W / 2, cy = R + 90;
+  const Rd = R + KALDIRIM, Rb = Rd + 52;
+  const H = cy + 60 + YOL_GEN;
+  const yol = yolEkle(H);
+  const peronlar: PeronYeri[] = [];
+  const adim = P / R;
+  const bas = (aci0 + aci1) / 2 - (adim * k) / 2;
+  for (let i = 0; i < k; i++) {
+    const a = bas + adim * (i + 0.5);
+    peronlar.push({ no: 0, c: n(cx + Math.cos(a) * R, cy + Math.sin(a) * R), n: n(-Math.cos(a), -Math.sin(a)), rota: 0 });
+  }
+  const yayNoktalari = (r: number, a: number, b: number, adet = 24) => Array.from({ length: adet + 1 }, (_, i) => { const t = a + ((b - a) * i) / adet; return n(cx + Math.cos(t) * r, cy + Math.sin(t) * r); });
+  const ba = bas - 0.08, bb = bas + adim * k + 0.08;
+  const rs = R - SERIT;
+  const alt = yol.y + 8;
+  const serit = yayNoktalari(rs, aci0 - 0.05, aci1 + 0.05, 30);
+  const ilk = serit[0]!, son = serit[serit.length - 1]!;
+  return {
+    tip: "yay", W, H, yol, peronlar,
+    binalar: [[...yayNoktalari(Rb, ba, bb), ...yayNoktalari(Rd, bb, ba)]],
+    kaldirimlar: [[...yayNoktalari(Rd, ba, bb), ...yayNoktalari(R, bb, ba)]],
+    avlular: [[...yayNoktalari(R, aci0 - 0.1, aci1 + 0.1), n(W - 6, yol.y - YOL_GEN / 2), n(6, yol.y - YOL_GEN / 2)]],
+    rotalar: [{ giris: [n(-70, alt), n(ilk.x, alt)], serit: [n(ilk.x, ilk.y + 40), ...serit, n(son.x, son.y + 40)], cikis: [n(son.x, alt), n(W + 70, alt)] }],
+    kapilar: [-0.3, 0, 0.3].map((d) => { const a = (aci0 + aci1) / 2 + d; return n(cx + Math.cos(a) * Rd, cy + Math.sin(a) * Rd); }),
+    susler: [
+      { tur: "havuz", x: cx, y: cy - rs * 0.35, r: 20 },
+      { tur: "agac", x: cx - 50, y: cy - rs * 0.3, r: 10 }, { tur: "agac", x: cx + 50, y: cy - rs * 0.3, r: 10 },
+      { tur: "agac", x: 20, y: 30, r: 11 }, { tur: "agac", x: W - 20, y: 30, r: 11 },
+      { tur: "taksi", x: cx - 20, y: yol.y - YOL_GEN / 2 - 12, r: 0, aci: 0 }, { tur: "taksi", x: cx + 10, y: yol.y - YOL_GEN / 2 - 12, r: 0, aci: 0 },
+    ],
+    tabela: { x: cx, y: cy - (Rd + Rb) / 2, aci: 0, boy: 15 },
+  };
+}
+
+/** Şehrin otogar planı (peron sayısı ve tipi şehre göre). */
+export function otogarPlani(c: City, tip: OtogarTipi = otogarTipi(c)): OtogarPlani {
+  const k = peronSayisi(c);
+  const p = tip === "duz" ? duz(k) : tip === "cift" ? cift(k) : tip === "u" ? u(k) : tip === "halka" ? halka(k) : yay(k);
+  p.peronlar.forEach((x, i) => (x.no = i + 1));
+  return p;
+}
+
+// ---------------------------------------------------------------- yollar
+
+export interface Yol {
+  /** Yoğun örneklenmiş noktalar ve her noktaya kadarki uzunluk. */
+  p: PlanNokta[];
+  s: number[];
+  boy: number;
+  /** Geri geri gidiş (otobüsün burnu harekete ters bakar). */
+  geri: boolean;
+}
+
+const uzaklik = (a: PlanNokta, b: PlanNokta) => Math.hypot(b.x - a.x, b.y - a.y);
+
+/** Köşeleri `r` yarıçapıyla yumuşatılmış, sık örneklenmiş yol. */
+export function yolYap(noktalar: PlanNokta[], geri = false, r = 26): Yol {
+  const ham = noktalar.filter((q, i) => i === 0 || uzaklik(q, noktalar[i - 1]!) > 0.5);
+  const p: PlanNokta[] = [ham[0]!];
+  for (let i = 1; i < ham.length; i++) {
+    const a = ham[i - 1]!, b = ham[i]!, c2 = ham[i + 1];
+    if (!c2) { p.push(b); break; }
+    const d1 = uzaklik(a, b), d2 = uzaklik(b, c2);
+    const rr = Math.min(r, d1 / 2, d2 / 2);
+    const g = n(b.x + ((a.x - b.x) / d1) * rr, b.y + ((a.y - b.y) / d1) * rr);
+    const h = n(b.x + ((c2.x - b.x) / d2) * rr, b.y + ((c2.y - b.y) / d2) * rr);
+    p.push(g);
+    for (let k = 1; k <= 8; k++) {
+      const t = k / 8, m = 1 - t;
+      p.push(n(m * m * g.x + 2 * m * t * b.x + t * t * h.x, m * m * g.y + 2 * m * t * b.y + t * t * h.y));
+    }
+  }
+  // Düz parçaları da sık örnekle (hareket düzgün olsun)
+  const yo: PlanNokta[] = [p[0]!];
+  for (let i = 1; i < p.length; i++) {
+    const a = p[i - 1]!, b = p[i]!, d = uzaklik(a, b), adet = Math.max(1, Math.ceil(d / 6));
+    for (let k = 1; k <= adet; k++) yo.push(n(a.x + ((b.x - a.x) * k) / adet, a.y + ((b.y - a.y) * k) / adet));
+  }
+  const s = [0];
+  for (let i = 1; i < yo.length; i++) s.push(s[i - 1]! + uzaklik(yo[i - 1]!, yo[i]!));
+  return { p: yo, s, boy: s[s.length - 1]!, geri };
+}
+
+/** Yol üzerinde `m` uzunluğundaki konum ve otobüsün baktığı açı. */
+export function yolNoktasi(y: Yol, m: number): { x: number; y: number; aci: number } {
+  const t = Math.max(0, Math.min(y.boy, m));
+  let lo = 0, hi = y.s.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (y.s[mid]! <= t) lo = mid; else hi = mid; }
+  const a = y.p[lo]!, b = y.p[hi]!;
+  const seg = y.s[hi]! - y.s[lo]! || 1;
+  const k = (t - y.s[lo]!) / seg;
+  // Açı: biraz ileriye bakarak (dönüşler yumuşak görünsün)
+  const i2 = Math.min(y.p.length - 1, hi + 2), i1 = Math.max(0, lo - 2);
+  const d = n(y.p[i2]!.x - y.p[i1]!.x, y.p[i2]!.y - y.p[i1]!.y);
+  let aci = Math.atan2(d.y, d.x);
+  if (y.geri) aci += Math.PI;
+  return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, aci };
+}
+
+/** Şeritte bir noktaya en yakın yerin (parça sırası, nokta) bilgisi. */
+function seritteEnYakin(serit: PlanNokta[], q: PlanNokta): { i: number; p: PlanNokta } {
+  let en = { i: 0, p: serit[0]!, d: Infinity };
+  for (let i = 0; i < serit.length - 1; i++) {
+    const a = serit[i]!, b = serit[i + 1]!;
+    const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2));
+    const p = n(a.x + dx * t, a.y + dy * t);
+    const d = uzaklik(p, q);
+    if (d < en.d) en = { i, p, d };
+  }
+  return en;
+}
+
+/** Peron önünde park noktası (otobüs merkezi) ve yanaşma noktası. */
+export function parkYeri(p: PeronYeri): { merkez: PlanNokta; on: PlanNokta; aci: number } {
+  return {
+    merkez: n(p.c.x + p.n.x * (L / 2 + 3), p.c.y + p.n.y * (L / 2 + 3)),
+    on: n(p.c.x + p.n.x * (L + 18), p.c.y + p.n.y * (L + 18)),
+    aci: Math.atan2(-p.n.y, -p.n.x),
+  };
+}
+
+/** Otobüsün yoldan gelip perona burnuyla yanaştığı yol. */
+export function gelisYolu(plan: OtogarPlani, p: PeronYeri): Yol {
+  const r = plan.rotalar[p.rota]!;
+  const pk = parkYeri(p);
+  const { i, p: q } = seritteEnYakin(r.serit, pk.on);
+  // Şeritte peronun biraz gerisinden kıvrılarak girer
+  const a = r.serit[i]!, b = r.serit[i + 1]!;
+  const d = uzaklik(a, b) || 1, tx = (b.x - a.x) / d, ty = (b.y - a.y) / d;
+  const geri = Math.min(L * 0.9, uzaklik(a, q));
+  const once = n(q.x - tx * geri, q.y - ty * geri);
+  return yolYap([...r.giris, ...r.serit.slice(0, i + 1), once, pk.on, pk.merkez], false, 30);
+}
+
+/** Otobüsün perondan geri geri çıkışı (burnu şerit yönüne dönecek biçimde). */
+export function geriManevra(plan: OtogarPlani, p: PeronYeri): Yol {
+  const r = plan.rotalar[p.rota]!;
+  const pk = parkYeri(p);
+  const { i, p: q } = seritteEnYakin(r.serit, pk.on);
+  const a = r.serit[i]!, b = r.serit[i + 1]!;
+  const d = uzaklik(a, b) || 1, tx = (b.x - a.x) / d, ty = (b.y - a.y) / d;
+  const son = n(q.x - tx * L * 0.55 + p.n.x * 6, q.y - ty * L * 0.55 + p.n.y * 6);
+  return yolYap([pk.merkez, pk.on, son], true, 34);
+}
+
+/** Geri manevradan sonra ileri: şeridi izleyip ekrandan çıkar. */
+export function cikisYolu(plan: OtogarPlani, p: PeronYeri): Yol {
+  const r = plan.rotalar[p.rota]!;
+  const g = geriManevra(plan, p);
+  const bas = g.p[g.p.length - 1]!;
+  const pk = parkYeri(p);
+  const { i, p: q } = seritteEnYakin(r.serit, pk.on);
+  const a = r.serit[i]!, b = r.serit[i + 1]!;
+  const d = uzaklik(a, b) || 1, tx = (b.x - a.x) / d, ty = (b.y - a.y) / d;
+  const ileri = Math.min(L * 0.8, uzaklik(q, b));
+  return yolYap([bas, n(q.x + tx * ileri, q.y + ty * ileri), ...r.serit.slice(i + 1), ...r.cikis], false, 30);
+}
+
+/** Otobüsün ön kapısı (sağ ön yan) ve bagaj kapağı (sağ orta yan) park hâlinde. */
+export function kapiNoktalari(p: PeronYeri): { kapi: PlanNokta; bagaj: PlanNokta } {
+  // Burun -n yönünde; sağ taraf burun yönüne göre saat yönünde 90°
+  const fx = -p.n.x, fy = -p.n.y;
+  const sx = -fy, sy = fx;
+  const pk = parkYeri(p);
+  return {
+    kapi: n(pk.merkez.x + fx * (L * 0.36) + sx * (OTOBUS_EN / 2 + 4), pk.merkez.y + fy * (L * 0.36) + sy * (OTOBUS_EN / 2 + 4)),
+    bagaj: n(pk.merkez.x + sx * (OTOBUS_EN / 2 + 5), pk.merkez.y + sy * (OTOBUS_EN / 2 + 5)),
+  };
+}

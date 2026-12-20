@@ -573,3 +573,55 @@ test("yoldaki otobüse eklenti seçilir, varınca takılmak üzere sırada bekle
   await expect(page.locator(".bekleyen-eklenti")).toHaveCount(0);
   expect(hatalar).toEqual([]);
 });
+
+test("otogarda otobüs yoldan gelip perona yanaşır, yolcular biner, geri manevrayla çıkıp gider", async ({ page }) => {
+  test.setTimeout(150_000);
+  const hatalar: string[] = [];
+  page.on("pageerror", (e) => hatalar.push(e.message));
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Peron Turizm");
+  await page.locator("select").first().selectOption("42");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.getByRole("button", { name: "Satın al" }).click();
+  await page.getByRole("button", { name: "Sefer aç" }).click();
+  const harita = page.locator("div.harita");
+  await harita.click({ position: await sehirNoktasi(page, 32.48, 37.87) });
+  await harita.click({ position: await sehirNoktasi(page, 32.86, 39.93) });
+  await page.locator("label", { hasText: "Otobüs" }).locator("select").selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Seferi aç" }).click();
+  await expect(page.getByText(/seferi açıldı/)).toBeVisible();
+  // Peron vaktinden 2 dakika önceye al: otobüs sahne açıkken gelsin
+  await page.evaluate(() => {
+    const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
+    const w = JSON.parse(localStorage.getItem(k)!);
+    const t = w.seferler.find((s: any) => s.duraklar[0] === "42");
+    w.dakika = t.kalkisDk - 75;
+    localStorage.setItem(k, JSON.stringify(w));
+  });
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__haritaHazir === true, null, { timeout: 30_000 });
+  const konya = await page.evaluate(() => { const w = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!)!); return [w.sehirler["42"].lon, w.sehirler["42"].lat]; });
+  await page.evaluate((c) => (window as any).__harita.jumpTo({ center: c, zoom: 16.5 }), konya);
+  await page.getByRole("button", { name: /Konya otogarı/ }).click();
+  const sahne = page.getByRole("dialog", { name: "Konya otogarı" });
+  await expect(sahne).toContainText("U biçimli");
+  expect(await page.evaluate(() => (window as any).__otogar.gorseller().length)).toBe(0);
+  // Sahne açıkken oyunu hızlandır (hız düğmeleri sahnenin altında kalıyor)
+  await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>(".hizlar button")].find((b) => b.textContent === "4x")!.click());
+  // Fazları izle
+  const gorulen = new Set<string>();
+  let binen = 0;
+  const bas = Date.now();
+  while (Date.now() - bas < 60_000 && !(gorulen.has("gidiyor") && gorulen.size >= 4)) {
+    const g = await page.evaluate(() => (window as any).__otogar.gorseller());
+    for (const x of g) { gorulen.add(x.faz); binen = Math.max(binen, x.binen); }
+    if (gorulen.has("geliyor") && gorulen.size === 1) await sahne.screenshot({ path: "e2e/sonuc-otogar-gelis.png" });
+    await page.waitForTimeout(150);
+  }
+  expect([...gorulen].sort()).toEqual(["geliyor", "geri", "gidiyor", "park"]);
+  expect(binen).toBeGreaterThan(0);
+  await sahne.screenshot({ path: "e2e/sonuc-otogar-cikis.png" });
+  expect(hatalar).toEqual([]);
+});
