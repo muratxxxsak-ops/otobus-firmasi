@@ -644,18 +644,20 @@ test("adetli otobüs alımı, toplu eklenti ve otobüs otobüs sefer listesi", a
   await page.getByRole("button", { name: "Filo" }).click();
   await page.getByRole("tab", { name: "Otobüs al" }).click();
   await page.getByRole("group", { name: "Adet" }).getByRole("button", { name: "3", exact: true }).click();
-  await page.getByRole("button", { name: "3 otobüs satın al" }).click();
-  await expect(page.getByText("3 otobüs alındı")).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Otobüslerim (3)" })).toBeVisible();
+  // İkinci el fiyatı rastgele: 3 pahalı otobüs kasayı eklentiye yetmeyecek kadar azaltabilir, 2 alınır
+  await page.getByRole("group", { name: "Adet" }).getByRole("button", { name: "Bir azalt" }).click();
+  await page.getByRole("button", { name: "2 otobüs satın al" }).click();
+  await expect(page.getByText("2 otobüs alındı")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Otobüslerim (2)" })).toBeVisible();
   // Toplu eklenti: klima üçüne birden
   await page.getByRole("tab", { name: "Toplu eklenti" }).click();
   await page.getByLabel("Toplu eklenti").selectOption("klima");
-  await page.getByRole("button", { name: /Hepsini seç \(3\)/ }).click();
+  await page.getByRole("button", { name: /Hepsini seç \(2\)/ }).click();
   const kasa0 = Number((await page.locator(".kasa").innerText()).replace(/[^0-9]/g, ""));
-  await page.getByRole("button", { name: /3 otobüse tak/ }).click();
-  await expect(page.getByText(/Klima: 3 otobüse takıldı/)).toBeVisible();
+  await page.getByRole("button", { name: /2 otobüse tak/ }).click();
+  await expect(page.getByText(/Klima: 2 otobüse takıldı/)).toBeVisible();
   const kasa1 = Number((await page.locator(".kasa").innerText()).replace(/[^0-9]/g, ""));
-  expect(kasa0 - kasa1).toBe(3 * 8_000);
+  expect(kasa0 - kasa1).toBe(2 * 8_000);
   await expect(page.getByText("Bütün otobüslerinde Klima var.")).toBeVisible();
   await page.screenshot({ path: "e2e/sonuc-toplu.png" });
   // İki otobüse sefer aç: Seferler'de her otobüs tek kart
