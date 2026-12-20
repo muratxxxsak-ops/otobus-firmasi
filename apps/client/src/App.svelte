@@ -1211,7 +1211,7 @@
   .firma strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .zaman { white-space: nowrap; }
   .aktif { background: #f59e0b !important; color: #111827 !important; }
-  .harita { flex: 1 1 45%; min-height: 200px; transition: flex-basis .2s; }
+  .harita { flex: 1 1 45%; min-height: 200px; }
   /* Sefer aç dışındaki sekmelerde harita küçülür, liste ekranın çoğunu alır */
   .harita.kucuk { flex: 0 0 24vh; min-height: 130px; }
   .harita.kucuk ~ .panel { flex: 1 1 auto; }

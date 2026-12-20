@@ -4,6 +4,9 @@ import type { Page } from "@playwright/test";
 /** Haritanın yüklenmesini bekler ve bir şehrin ekrandaki konumunu verir. */
 async function sehirNoktasi(page: Page, lon: number, lat: number) {
   await page.waitForFunction(() => (window as any).__haritaHazir === true, null, { timeout: 30_000 });
+  // Sekme değişince harita boyutu değişir: kabın boyu ile haritanın boyu eşitlenene kadar bekle
+  await page.waitForFunction(() => { const m = (window as any).__harita; const c = m.getContainer(); return Math.abs(m.getCanvas().clientHeight - c.clientHeight) < 2; }, null, { timeout: 5_000 });
+  await page.waitForTimeout(150);
   return page.evaluate(([lo, la]) => { const p = (window as any).__harita.project([lo, la]); return { x: p.x, y: p.y }; }, [lon, lat]);
 }
 async function zoom(page: Page): Promise<number> { return page.evaluate(() => (window as any).__harita.getZoom()); }
