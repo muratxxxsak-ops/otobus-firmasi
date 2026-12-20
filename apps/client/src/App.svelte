@@ -4,7 +4,7 @@
     adaylar, applyCommand, seferOzeti, otobusDurumu, bakimBilgisi, botlariKur, calisanlar, firmaDegeri, createWorld, durakSaatleri, seferEki, formatZaman, segmentler, giseTahmini, otobusFiyati, otobusMusaitlik,
     step, subeFiyati, Oda, krediLimiti, kontrolAdedi, hisseDegeri, type Command, type SpeedRule, type World,
   } from "@otobus/sim-core";
-  import { baglan, baglantiHatasi, bekleyenIs, bekleyenIsYaz, kodDuzelt, odaBilgisi, odaBilgisiYaz, yeniKod, yerelMod, type BekleyenIs } from "./cok/baglanti";
+  import { baglan, baglantiHatasi, bekleyenIs, bekleyenIsYaz, kodDuzelt, odaBilgisi, odaBilgisiYaz, sonMod, sonModYaz, yeniKod, yerelMod, type BekleyenIs } from "./cok/baglanti";
   import { onMount } from "svelte";
   import MapView from "./MapView.svelte";
   import OtogarSahnesi from "./OtogarSahnesi.svelte";
@@ -12,13 +12,22 @@
   import { anons, ayarOku, ayarYaz, saatMetni, ses, sesiAc, type Ayarlar } from "./ses";
   import { SEHIR_KARTLARI } from "@otobus/data";
   import { DESENLER, FIRMA_RENKLERI, LOGO_SEKILLERI, SERIT_RENKLERI, firmaBasHarfleri, IK_VARSAYILAN } from "@otobus/sim-core";
-  import { kaydet, sil, yukle } from "./save";
+  import { kaydet, kayitDurumu, sil, yedekDinle, yedekler, yedekYukle, yukle, type YedekBilgisi } from "./save";
   import { SURUM } from "./surum";
 
   const tl = (n: number) => `${Math.round(n).toLocaleString("tr-TR")} ₺`;
   const sureYaz = (dk: number) => `${Math.floor(dk / 60)} sa ${dk % 60} dk`;
 
-  let world: World | null = $state.raw(yukle());
+  // Son oynanan bir odaysa sayfa yenilenince (güncellemede) eski tek kişilik kayıt açılmaz, odaya dönülür.
+  const odayaDonulecek = !!odaBilgisi() && sonMod() !== "tek";
+  let world: World | null = $state.raw(odayaDonulecek ? null : yukle());
+  /** Telefonda duran tek kişilik kayıt (başlangıç ekranında "devam et" için). */
+  const tekKayit = (): World | null => yukle();
+  const tekBilgi = (() => {
+    const w = odayaDonulecek ? tekKayit() : null;
+    const f = w?.firmalar.find((x) => x.insan);
+    return f && w ? `${f.ad}, ${w.otobusler.filter((b) => b.firmaId === f.id).length} otobüs` : "";
+  })();
   let surum = $state(0); // her adımda artar; arayüz bu sayede yenilenir
   let hiz = $state(1);
   let sekme: "sefer" | "filo" | "personel" | "sube" | "seferler" | "kasa" | "borsa" | "gorev" | "menu" = $state("sefer");
@@ -139,8 +148,48 @@
   type FsMod = typeof import("./cok/firestore");
   let fsMod: FsMod | null = $state.raw(null);
   let girisli: { uid: string; ad: string } | null = $state(null);
+  let kayitSorunu = $state(false);
+  let yedekListesi: YedekBilgisi[] = $state(yedekler());
+  yedekDinle(() => (yedekListesi = yedekler()));
+  const sonKayitYazi = $derived.by(() => {
+    surum;
+    const k = kayitDurumu;
+    if (!k.zaman) return "Henüz kayıt yok.";
+    const sn = Math.max(0, Math.round((Date.now() - k.zaman) / 1000));
+    return `Son kayıt: ${saatYaz(k.dakika)} (${sn < 60 ? `${sn} sn` : `${Math.round(sn / 60)} dk`} önce)`;
+  });
+  /** Tek kişilik oyunu kaydeder; yazılamazsa uyarı gösterilir. */
+  function tekKaydet(w: World) {
+    // Testler kaydı elle düzenleyip sayfayı yenilerken üzerine yazılmasın
+    if ((window as { __kayitKilit?: boolean }).__kayitKilit) return;
+    kayitSorunu = !kaydet(w);
+    yedekListesi = yedekler();
+  }
+  async function yedektenDon(y: YedekBilgisi) {
+    const w = await yedekYukle(y.anahtar);
+    if (!w) { mesaj = "Yedek açılamadı."; mesajTuru = "hata"; return; }
+    oda?.durdur(); oda = null;
+    world = w; sekme = "sefer"; duraklar = []; seciliOtobus = "";
+    tekKaydet(w);
+    sonModYaz("tek");
+    mesaj = `Yedek yüklendi: ${y.firma}, ${y.otobus} otobüs.`; mesajTuru = "bilgi";
+  }
+  /** Ana kayıttan belirgin şekilde ileride bir yedek varsa (ana kayıt yazılamamış olabilir) önerilir. */
+  const yeniYedek = $derived.by(() => {
+    surum;
+    if (!world || oda) return undefined;
+    const f = world.firmalar.find((x) => x.insan);
+    return yedekListesi.find((y) => y.firma === f?.ad && y.dakika > world!.dakika + 120);
+  });
+  const yedekEtiketi = (y: YedekBilgisi) => `${y.firma} · ${y.otobus} otobüs · ${tl(y.kasa)} · oyun G${Math.floor(y.dakika / 1440) + 1} · ${new Date(y.zaman).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
   onMount(() => {
     window.addEventListener("pointerdown", sesiAc, { passive: true });
+    // iPhone arka plana atılan sekmeyi kapatabilir: ayrılırken son durum kaydedilir
+    const ayrilirken = () => { if (world && !oda) tekKaydet(world); };
+    window.addEventListener("pagehide", ayrilirken);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") ayrilirken(); });
+    // Tarayıcı içi (test) odasında giriş gerekmez: yenilenince odaya hemen dönülür
+    if (yerelMod() && odayaDonulecek && kayitliOda) odayaKatil(kayitliOda.kod);
   });
   // Tek başına oynanan kayıtta Google girişi gerekmez; sadece başlangıç ekranında hazırlanır
   let fsHazirlaniyor = false;
@@ -156,6 +205,8 @@
       const b = bekleyenIs();
       bekleyenIsYaz(null);
       if (b && !girisli) { mesaj = "Google girişi tamamlanamadı. Tekrar dokun; giriş penceresi açılınca hesabını seç."; mesajTuru = "hata"; }
+      // Odada oynarken sayfa yenilendiyse (güncelleme) giriş açıksa odaya kendiliğinden dönülür
+      if (!b && girisli && !world && odayaDonulecek && kayitliOda) { odayaKatil(kayitliOda.kod); return; }
       if (!b || !girisli || world) return;
       if (b.tur === "kur") {
         baslangicModu = "kur";
@@ -194,6 +245,7 @@
     oda = o;
     world = o.w;
     odaBilgisiYaz({ kod });
+    sonModYaz("oda");
     (window as unknown as { __oda: Oda }).__oda = o;
   }
 
@@ -344,7 +396,7 @@
     mesaj = r.ok ? (r.id === "bekliyor" ? (c.tip === "eklentiTak" ? "Otobüs yolda: eklenti sıraya alındı, otobüs varınca takılacak." : "Otobüs yolda: çalışan otobüs şehre varınca binecek, sefer iptal olmaz.") : "") : r.hata;
     mesajTuru = r.ok ? "bilgi" : "hata";
     surum++;
-    kaydet(world);
+    tekKaydet(world);
     return r.ok;
   }
 
@@ -355,7 +407,8 @@
     botlariKur(w, botSayisi, botZorluk);
     world = w;
     teslimSehir = ilkSube;
-    kaydet(w);
+    tekKaydet(w);
+    sonModYaz("tek");
   }
 
   function yeniOyun() {
@@ -372,7 +425,7 @@
     const id = setInterval(() => {
       step(w);
       surum++;
-      if (++sayac % 15 === 0) kaydet(w);
+      if (++sayac % 15 === 0) tekKaydet(w);
     }, 1000 / hiz);
     return () => clearInterval(id);
   });
@@ -523,6 +576,17 @@
     {#if kayitliOda}
       <button class="primary" disabled={baglaniyor} onclick={() => katilTikla(kayitliOda.kod)}>{baglaniyor ? "Bağlanıyor…" : `Odaya geri dön (${kayitliOda.kod})`}</button>
     {/if}
+    {#if tekBilgi}
+      <button onclick={() => { world = tekKayit(); sonModYaz("tek"); }}>Tek kişilik kayda devam et ({tekBilgi})</button>
+    {/if}
+    {#if yedekListesi.length}
+      <details class="kart">
+        <summary>Kayıt yedekleri ({yedekListesi.length})</summary>
+        {#each yedekListesi as y (y.anahtar)}
+          <div class="satir"><span>{yedekEtiketi(y)}</span><button onclick={() => yedektenDon(y)}>Geri yükle</button></div>
+        {/each}
+      </details>
+    {/if}
     <div class="alt" role="tablist" aria-label="Oyun türü">
       {#each [["tek", "Tek başıma"], ["kur", "Oda kur"], ["katil", "Odaya katıl"]] as [k, ad]}
         <button role="tab" aria-selected={baslangicModu === k} class:aktif={baslangicModu === k} onclick={() => { baslangicModu = k as typeof baslangicModu; mesaj = ""; }}>{ad}</button>
@@ -577,6 +641,19 @@
     </div>
   </header>
 
+  {#if !oda && yeniYedek}
+    <button class="oda-serit tek-uyari" onclick={() => { if (yeniYedek) yedektenDon(yeniYedek); }}>
+      <span>💾 Daha ileri bir kayıt yedeği var: <b>{yedekEtiketi(yeniYedek)}</b>. Geri yüklemek için dokun.</span>
+    </button>
+  {/if}
+  {#if kayitSorunu && !oda}
+    <div class="uyari-serit" role="alert">⚠️ Oyun kaydedilemedi: telefonda yer kalmamış olabilir ya da gizli sekmedesin. Bu durumda sayfayı kapatırsan ilerleme kaybolur.</div>
+  {/if}
+  {#if !oda && kayitliOda}
+    <button class="oda-serit tek-uyari" onclick={() => { world = null; katilTikla(kayitliOda.kod); }} aria-label="Odaya dön">
+      <span>📱 Bu, telefondaki <b>tek kişilik</b> oyun. Kardeşinle oynadığın oda için dokun: <b>Odaya dön ({kayitliOda.kod})</b></span>
+    </button>
+  {/if}
   {#if oda}
     <button class="oda-serit" onclick={() => (sekme = "menu")} aria-label="Oda bilgisi">
       <span>🔗 Oda <b>{odaBilgisi()?.kod}</b></span>
@@ -1205,7 +1282,17 @@
         </div>
       {/if}
       {#if !oda}
-      <p>Oyun her dakika telefona kaydediliyor. Oyunu bitirip baştan başlamak istersen aşağıdaki düğmeyi kullan.</p>
+      <p class="kart" aria-label="Kayıt durumu">💾 {sonKayitYazi}</p>
+      <p>Oyun 15 saniyede bir bu tarayıcıya kaydediliyor. Kayıt tarayıcıya özeldir: Safari, ana ekran simgesi ve başka uygulamaların içinde açılan sayfa ayrı ayrı kayıt tutar, oyunu hep aynı yoldan aç. Oyunu bitirip baştan başlamak istersen aşağıdaki düğmeyi kullan.</p>
+      {#if yedekListesi.length}
+        <div class="kart" aria-label="Kayıt yedekleri">
+          <strong>Kayıt yedekleri</strong>
+          <span class="ipucu">5 dakikada bir yedek alınır, son 3 tanesi tutulur. Geri yüklersen şimdiki oyun o yedekle değişir.</span>
+          {#each yedekListesi as y (y.anahtar)}
+            <div class="satir"><span>{yedekEtiketi(y)}</span><button onclick={() => yedektenDon(y)}>Geri yükle</button></div>
+          {/each}
+        </div>
+      {/if}
       <button class:tehlike={confirmYeni} onclick={yeniOyun}>{confirmYeni ? "Emin misin? Firma ve kayıt silinecek. Silmek için tekrar dokun" : "Oyunu sonlandır ve sil"}</button>
       {#if confirmYeni}<button onclick={() => (confirmYeni = false)}>Vazgeç</button>{/if}
       {/if}
@@ -1236,6 +1323,8 @@
   .plaka { display: inline-block; padding: 0 6px; border: 2px solid #1e3a8a; border-left-width: 8px; border-radius: 4px; background: #f8fafc; color: #0f172a; font-family: ui-monospace, monospace; font-weight: 700; font-size: 13px; letter-spacing: 0.5px; }
   .oda-serit { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; justify-content: flex-start; width: 100%; min-height: 0; padding: 3px 10px; border-radius: 0; border: none; background: #0b1220; font-size: 12px; color: #cbd5e1; text-align: left; }
   .oda-serit .cevrimdisi { color: #64748b; }
+  .uyari-serit { background: #7f1d1d; color: #fee2e2; padding: 6px 10px; font-size: 13px; }
+  .oda-serit.tek-uyari { background: #78350f; color: #fef3c7; font-size: 13px; padding: 6px 10px; }
   .kod-kutusu { position: fixed; inset: auto 12px 30% 12px; z-index: 20; padding: 16px; border-radius: 14px; background: #1e293b; border: 2px solid #f59e0b; display: flex; flex-direction: column; gap: 8px; text-align: center; }
   .oda-kodu { font-size: 40px; letter-spacing: 6px; font-family: ui-monospace, monospace; color: #fbbf24; }
   .hizlar button.istek { outline: 2px dashed #f59e0b; }

@@ -86,12 +86,12 @@ test("menüden oyun sonlandırılıp silinir, yeni oyun başlar", async ({ page 
   await page.goto("/");
   await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Eski Turizm");
   await page.getByRole("button", { name: "Oyuna başla" }).click();
-  await expect(page.getByText("Eski Turizm")).toBeVisible();
+  await expect(page.locator("header").getByText("Eski Turizm")).toBeVisible();
   await page.getByRole("button", { name: "Menü" }).click();
   await page.getByRole("button", { name: "Oyunu sonlandır ve sil" }).click();
   // Tek dokunuş silmez, onay ister
   await page.getByRole("button", { name: "Vazgeç" }).click();
-  await expect(page.getByText("Eski Turizm")).toBeVisible();
+  await expect(page.locator("header").getByText("Eski Turizm")).toBeVisible();
   await page.getByRole("button", { name: "Oyunu sonlandır ve sil" }).click();
   await page.getByRole("button", { name: /Emin misin/ }).click();
   await expect(page.getByRole("button", { name: "Oyuna başla" })).toBeVisible();
@@ -116,13 +116,13 @@ test("yoldaki otobüs ve hattı gerçek karayolunu izler", async ({ page }) => {
   await expect(page.getByText(/sefer(i)? açıldı/i)).toBeVisible();
   // Beklememek için kayıttaki kalkış saatini hemen sonraya çek
   await page.evaluate(() => {
-    const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
+    const k = "otobus-firmasi-kayit-v1";
     const w = JSON.parse(localStorage.getItem(k)!);
     const t = w.seferler[0];
     const fark = t.kalkisDk - (w.dakika + 3);
     t.kalkisDk -= fark;
     for (const b of t.biletler ?? []) if (typeof b.dk === "number") b.dk = Math.min(b.dk, w.dakika);
-    localStorage.setItem(k, JSON.stringify(w));
+    localStorage.setItem(k, JSON.stringify(w)); localStorage.setItem("otobus-firmasi-kayit-zaman", String(Date.now())); (window as any).__kayitKilit = true;
   });
   await page.reload();
   await page.getByRole("button", { name: "4x" }).click();
@@ -238,11 +238,11 @@ test("gidiş-dönüş ve tekrarlı hat açılır, olay kartı seçilebilir", asy
 
   // Olay kartı: kaydı düzenleyip yoldaki sefere kart ekle
   await page.evaluate(() => {
-    const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
+    const k = "otobus-firmasi-kayit-v1";
     const w = JSON.parse(localStorage.getItem(k)!);
     const t = w.seferler[0];
     w.kartlar.push({ id: "Cx", firmaId: t.firmaId, seferId: t.id, tur: "kapanma", baslik: "Yol kapandı", metin: "Deneme", secenekler: [{ id: "bekle", ad: "Bekle", aciklama: "" }, { id: "sap", ad: "Alternatif yoldan sap", aciklama: "" }], varsayilan: "bekle", sonDk: w.dakika + 500 });
-    localStorage.setItem(k, JSON.stringify(w));
+    localStorage.setItem(k, JSON.stringify(w)); localStorage.setItem("otobus-firmasi-kayit-zaman", String(Date.now())); (window as any).__kayitKilit = true;
   });
   await page.reload();
   await expect(page.getByRole("dialog", { name: "Yol kapandı" })).toBeVisible();
@@ -267,7 +267,7 @@ test("rakip firmalar sefer açar ve sıralamada görünür", async ({ page }) =>
   await expect(page.locator(".satir.benim")).toContainText("Rekabet Turizm");
   await expect(page.getByText(/^[1-6]\. /)).toHaveCount(6);
   const rakipSefer = await page.evaluate(() => {
-    const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
+    const k = "otobus-firmasi-kayit-v1";
     const w = JSON.parse(localStorage.getItem(k)!);
     return w.seferler.filter((t: { firmaId: string }) => w.firmalar.find((f: { id: string; insan: boolean }) => f.id === t.firmaId && !f.insan)).length;
   });
@@ -415,13 +415,13 @@ test("yurt dışı: izin alınır, Sofya seferi açılır, sınırda kimlik kont
 
   // Sınır kartı: kayda bir kimlik kontrolü ekle (biri sahte belgeli)
   await page.evaluate(() => {
-    const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
+    const k = "otobus-firmasi-kayit-v1";
     const w = JSON.parse(localStorage.getItem(k)!);
     const t = w.seferler[0];
     const y = (ad: string, ek: object = {}) => ({ ad, biletAdi: ad, dogum: "01.01.1990", pasaportBitis: "01.01.2030", vize: "var", foto: "👨", belgeFoto: "👨", ...ek });
     w.kartlar.push({ id: "Ks", firmaId: t.firmaId, seferId: t.id, tur: "sinir", baslik: "Kapıkule sınır kapısı: kimlik kontrolü", metin: "Deneme", secenekler: [{ id: "hepsi", ad: "Hepsini geçir", aciklama: "" }], varsayilan: "hepsi", sonDk: w.dakika + 500,
       sinir: { kapi: "Kapıkule", ulke: "Bulgaristan", bugun: "01.06.2026", yolcular: [y("Ali Kaya"), y("Ayşe Demir", { belgeFoto: "👩", foto: "👵", sorun: "sahte" }), y("Can Ak")] } });
-    localStorage.setItem(k, JSON.stringify(w));
+    localStorage.setItem(k, JSON.stringify(w)); localStorage.setItem("otobus-firmasi-kayit-zaman", String(Date.now())); (window as any).__kayitKilit = true;
   });
   await page.reload();
   const kart = page.getByRole("dialog", { name: /kimlik kontrolü/ });
@@ -455,16 +455,16 @@ test("otogar sahnesi, peronlar, şehir kartı, albüm, firma kimliği ve takip",
   await page.getByRole("button", { name: "Seferi aç" }).click();
   await expect(page.getByText(/seferi açıldı/)).toBeVisible();
   await page.evaluate(() => {
-    const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
+    const k = "otobus-firmasi-kayit-v1";
     const w = JSON.parse(localStorage.getItem(k)!);
     const t = w.seferler.find((s: any) => s.duraklar[0] === "34" && s.firmaId === w.firmalar.find((f: any) => f.insan).id);
     w.dakika = t.kalkisDk - 20;
-    localStorage.setItem(k, JSON.stringify(w));
+    localStorage.setItem(k, JSON.stringify(w)); localStorage.setItem("otobus-firmasi-kayit-zaman", String(Date.now())); (window as any).__kayitKilit = true;
   });
   await page.reload();
   // İstanbul otogarına yakınlaş: peronlar haritada görünür
   await page.waitForFunction(() => (window as any).__haritaHazir === true, null, { timeout: 30_000 });
-  const ist = await page.evaluate(() => { const w = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!)!); return [w.sehirler["34"].lon, w.sehirler["34"].lat]; });
+  const ist = await page.evaluate(() => { const w = JSON.parse(localStorage.getItem("otobus-firmasi-kayit-v1")!); return [w.sehirler["34"].lon, w.sehirler["34"].lat]; });
   await page.evaluate((c) => (window as any).__harita.jumpTo({ center: c, zoom: 16.5 }), ist);
   const say = (tur: string) => page.evaluate((t) => (window as any).__harita.querySourceFeatures("peronlar").filter((f: any) => f.properties.tur === t).length, tur);
   await expect.poll(() => say("peron"), { timeout: 15_000 }).toBeGreaterThanOrEqual(22);
@@ -483,10 +483,10 @@ test("otogar sahnesi, peronlar, şehir kartı, albüm, firma kimliği ve takip",
 
   // Şehir kartı: Konya'ya ilk varış
   await page.evaluate(() => {
-    const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
+    const k = "otobus-firmasi-kayit-v1";
     const w = JSON.parse(localStorage.getItem(k)!);
     w.firmalar.find((f: any) => f.insan).ziyaret.push("42");
-    localStorage.setItem(k, JSON.stringify(w));
+    localStorage.setItem(k, JSON.stringify(w)); localStorage.setItem("otobus-firmasi-kayit-zaman", String(Date.now())); (window as any).__kayitKilit = true;
   });
   await page.reload();
   const kart = page.getByRole("dialog", { name: "Konya şehir kartı" });
@@ -561,10 +561,10 @@ test("yoldaki otobüse eklenti seçilir, varınca takılmak üzere sırada bekle
   await page.getByRole("combobox", { name: "Dönüş türü" }).selectOption("tek");
   await page.getByRole("button", { name: "Seferi aç" }).click();
   await page.evaluate(() => {
-    const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
+    const k = "otobus-firmasi-kayit-v1";
     const w = JSON.parse(localStorage.getItem(k)!);
     w.dakika = w.seferler[0].kalkisDk - 1;
-    localStorage.setItem(k, JSON.stringify(w));
+    localStorage.setItem(k, JSON.stringify(w)); localStorage.setItem("otobus-firmasi-kayit-zaman", String(Date.now())); (window as any).__kayitKilit = true;
   });
   await page.reload();
   await page.getByRole("button", { name: "Filo" }).click();
@@ -600,15 +600,15 @@ test("otogarda otobüs yoldan gelip perona yanaşır, yolcular biner, geri manev
   await expect(page.getByText(/seferi açıldı/)).toBeVisible();
   // Peron vaktinden 2 dakika önceye al: otobüs sahne açıkken gelsin
   await page.evaluate(() => {
-    const k = Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!;
+    const k = "otobus-firmasi-kayit-v1";
     const w = JSON.parse(localStorage.getItem(k)!);
     const t = w.seferler.find((s: any) => s.duraklar[0] === "42");
     w.dakika = t.kalkisDk - 75;
-    localStorage.setItem(k, JSON.stringify(w));
+    localStorage.setItem(k, JSON.stringify(w)); localStorage.setItem("otobus-firmasi-kayit-zaman", String(Date.now())); (window as any).__kayitKilit = true;
   });
   await page.reload();
   await page.waitForFunction(() => (window as any).__haritaHazir === true, null, { timeout: 30_000 });
-  const konya = await page.evaluate(() => { const w = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((x) => x.startsWith("otobus-firmasi"))!)!); return [w.sehirler["42"].lon, w.sehirler["42"].lat]; });
+  const konya = await page.evaluate(() => { const w = JSON.parse(localStorage.getItem("otobus-firmasi-kayit-v1")!); return [w.sehirler["42"].lon, w.sehirler["42"].lat]; });
   await page.evaluate((c) => (window as any).__harita.jumpTo({ center: c, zoom: 16.5 }), konya);
   await page.getByRole("button", { name: /Konya otogarı/ }).click();
   const sahne = page.getByRole("dialog", { name: "Konya otogarı" });
@@ -742,5 +742,47 @@ test("otomatik İK: alınan otobüslere şoför ve hostes kendiliğinden alını
   await page.getByLabel("Otomatik İK").check();
   await page.getByLabel("En az yıldız").scrollIntoViewIfNeeded();
   await page.screenshot({ path: "e2e/sonuc-ik.png" });
+  expect(hatalar).toEqual([]);
+});
+
+test("localStorage dolu olsa da kayıt IndexedDB'ye yazılır, yenileyince geri dönülmez; yedekten dönülür", async ({ page }) => {
+  const hatalar: string[] = [];
+  page.on("pageerror", (e) => hatalar.push(e.message));
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Yedek Turizm");
+  await page.locator("select").first().selectOption("34");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  // Aynı adresteki başka sayfalar localStorage'ı doldurmuş gibi yap
+  await page.evaluate(() => {
+    let parca = "x".repeat(1 << 20);
+    for (let i = 0; parca.length > 16; i++) {
+      try { localStorage.setItem(`cop-${i}`, parca); } catch { parca = parca.slice(parca.length / 2); }
+    }
+  });
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.getByRole("button", { name: "Satın al" }).click();
+  await page.getByRole("button", { name: "Menü" }).click();
+  await expect(page.getByLabel("Kayıt durumu")).toContainText("Son kayıt: G1");
+  await expect(page.getByLabel("Kayıt yedekleri")).toContainText("Yedek Turizm · 0 otobüs · 300.000 ₺ · oyun G1");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  const kasa = await page.locator(".kasa").textContent();
+  expect(kasa).not.toBe("300.000 ₺");
+  // Eski sürümde burada kayıt yazılamıyor, yenileyince oyun başa dönüyordu
+  await page.waitForTimeout(500);
+  await page.reload();
+  await expect(page.locator("header")).toContainText("Yedek Turizm");
+  await expect(page.locator(".kasa")).toHaveText(kasa!);
+  // Oyunu silince yedekler kalır, başlangıç ekranından geri yüklenir
+  await page.getByRole("button", { name: "Menü" }).click();
+  await page.getByRole("button", { name: "Oyunu sonlandır ve sil" }).click();
+  await page.getByRole("button", { name: /Emin misin/ }).click();
+  await page.getByText(/Kayıt yedekleri \(1\)/).click();
+  await page.getByRole("button", { name: "Geri yükle" }).click();
+  await expect(page.locator("header")).toContainText("Yedek Turizm");
+  await expect(page.locator(".kasa")).toHaveText("300.000 ₺");
+  await page.waitForTimeout(500);
+  await page.reload();
+  await expect(page.locator("header")).toContainText("Yedek Turizm");
   expect(hatalar).toEqual([]);
 });

@@ -16,6 +16,15 @@ export function odaBilgisiYaz(b: OdaBilgisi | null): void {
   else depolama().removeItem(ANAHTAR);
 }
 
+/** Son oynanan tür: sayfa yenilenince (güncellemede) oyun buna göre açılır. Oda varken eski tek kişilik kayıt öne çıkmasın. */
+export type SonMod = "oda" | "tek";
+export function sonMod(): SonMod | null {
+  try { const s = depolama().getItem("otobus-son-mod"); return s === "oda" || s === "tek" ? s : null; } catch { return null; }
+}
+export function sonModYaz(m: SonMod): void {
+  try { depolama().setItem("otobus-son-mod", m); } catch { /* yok say */ }
+}
+
 const HARFLER = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 export function yeniKod(): string {
   const r = crypto.getRandomValues(new Uint32Array(6));

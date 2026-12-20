@@ -67,3 +67,31 @@ test("iki telefon aynı odada oynar; kurucu çıkınca diğeri devralır", async
   await kardes.screenshot({ path: "e2e/sonuc-cok.png" });
   expect(hatalar).toEqual([]);
 });
+
+test("telefonda eski tek kişilik kayıt varken odada oynayan oyuncu sayfa yenilenince odaya döner", async ({ page }) => {
+  const hatalar: string[] = [];
+  page.on("pageerror", (e) => hatalar.push(e.message));
+  // Önce tek kişilik bir oyun (eski kayıt)
+  await page.goto("/?yerel=1&ad=Abi");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Eski Turizm");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await expect(page.locator("header")).toContainText("Eski Turizm");
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.getByRole("button", { name: "Satın al" }).click();
+  // Bu telefon artık bir odada oynuyor sayılsın (kod geçersiz: başlangıç ekranına düşer)
+  await page.evaluate(() => { sessionStorage.setItem("otobus-oda", JSON.stringify({ kod: "ZZZZZZ" })); sessionStorage.removeItem("otobus-son-mod"); });
+  await page.reload();
+  await expect(page.getByRole("button", { name: /Tek kişilik kayda devam et \(Eski Turizm, 1 otobüs\)/ })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("tab", { name: "Oda kur" }).click();
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Oda Turizm");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
+  await page.getByRole("button", { name: "Odayı kur" }).click();
+  await page.getByRole("button", { name: "Tamam" }).click();
+  await expect(page.getByLabel("Oda bilgisi")).toBeVisible();
+  // Güncelleme gibi sayfa yenilenir: eski tek kişilik kayıt değil oda açılmalı
+  await page.reload();
+  await expect(page.getByLabel("Oda bilgisi")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("header")).toContainText("Oda Turizm");
+  expect(hatalar).toEqual([]);
+});

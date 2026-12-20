@@ -3,6 +3,7 @@ import App from "./App.svelte";
 import "./app.css";
 
 import { SURUM } from "./surum";
+import { kayitHazirla } from "./save";
 
 // iPhone Safari'nin kendi sayfa yakınlaştırması haritanın iki parmak hareketini yutmasın
 for (const ad of ["gesturestart", "gesturechange", "gestureend"]) {
@@ -21,4 +22,5 @@ fetch(`./surum.json?t=${Date.now()}`, { cache: "no-store" })
   })
   .catch(() => {});
 
-mount(App, { target: document.getElementById("app")! });
+// Kayıt IndexedDB'den okunduktan sonra oyun açılır
+void kayitHazirla().finally(() => mount(App, { target: document.getElementById("app")! }));
