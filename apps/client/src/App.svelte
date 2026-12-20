@@ -1271,8 +1271,9 @@
   .adet b { min-width: 24px; text-align: center; font-size: 18px; }
   .adet button.aktif { background: #f59e0b; color: #111; }
   .secim-listesi { display: flex; flex-direction: column; gap: 2px; max-height: 45vh; overflow-y: auto; }
-  .secim { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.05); font-size: 13px; }
-  .secim input { width: 22px; height: 22px; min-height: auto; }
+  .secim { display: flex; flex-direction: row; align-items: center; color: #e2e8f0; flex: none; gap: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.05); font-size: 13px; }
+  .secim input { width: 22px; height: 22px; min-height: auto; flex: none; }
+  .secim small { color: #94a3b8; }
   .secim .yer { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gun-baslik { margin: 8px 0 2px; font-size: 13px; color: #94a3b8; }
   .hata { color: #fca5a5; margin: 0; }

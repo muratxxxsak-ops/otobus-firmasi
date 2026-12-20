@@ -737,6 +737,7 @@ test("otomatik İK: alınan otobüslere şoför ve hostes kendiliğinden alını
   await page.getByLabel("Otomatik İK").uncheck();
   await expect(page.getByRole("tab", { name: /Otomatik İK kapalı/ })).toBeVisible();
   await page.getByLabel("Otomatik İK").check();
+  await page.getByLabel("En az yıldız").scrollIntoViewIfNeeded();
   await page.screenshot({ path: "e2e/sonuc-ik.png" });
   expect(hatalar).toEqual([]);
 });
