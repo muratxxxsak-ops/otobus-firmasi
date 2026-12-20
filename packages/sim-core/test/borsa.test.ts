@@ -113,6 +113,17 @@ describe("borsa", () => {
     sorunsuz(w);
   });
 
+  it("kasa biraz ekside kalırsa banka önce otomatik kredi verir, otobüs satmaz", () => {
+    const { w, abi } = ikiInsan();
+    post(abi, w.dakika, "diger", -abi.kasa - 30_000, "deneme gideri");
+    runChecked(w, 1440 + 5);
+    expect(w.otobusler.filter((b) => b.firmaId === abi.id)).toHaveLength(3);
+    expect(abi.borc).toBeGreaterThan(30_000);
+    expect(abi.kasa).toBeGreaterThanOrEqual(0);
+    expect(w.haberler.some((h) => h.metin.includes("otomatik kredi"))).toBe(true);
+    sorunsuz(w);
+  });
+
   it("şube bota satılır ya da kardeşe teklif edilir; kapatınca %40 döner", () => {
     const { w, abi, kardes } = ikiInsan();
     botlariKur(w, 1, "orta");

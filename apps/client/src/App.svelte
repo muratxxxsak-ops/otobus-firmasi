@@ -518,6 +518,9 @@
       {#if benimHizim !== etkinHiz}<span class="ipucu">{benimHizim === 0 ? "Durması için ikiniz de ❚❚ demelisiniz" : "Hız en yavaş isteyene göre"}</span>{/if}
     </button>
   {/if}
+  {#if ben && ben.kasa < 0}
+    <button class="kasa-uyari" onclick={() => (sekme = "kasa")}>⚠️ Kasa eksi! {ben.eksiDk !== undefined ? `${Math.max(0, Math.ceil((ben.eksiDk + balance.iflas.sureDk - world.dakika) / 60))} oyun saati` : "1 oyun günü"} içinde düzelmezse banka önce kredi verir, yetmezse otobüs satar. Dokun: Kasa</button>
+  {/if}
   {#if kodGoster && oda}
     <div class="kod-kutusu" role="dialog" aria-label="Oda kodu">
       <p>Oda kuruldu. Kardeşin "Odaya katıl" deyip bu kodu yazsın:</p>
@@ -1133,6 +1136,7 @@
   .benim { color: #fbbf24; font-weight: 600; }
   .plan { display: flex; flex-direction: column; gap: 2px; background: #1e293b; border-radius: 10px; padding: 8px 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
   .plan strong { margin-top: 4px; color: #fbbf24; }
+  .kasa-uyari { background: #7f1d1d; color: #fff; border: 0; border-radius: 0; padding: 6px 10px; font-size: 14px; text-align: left; font-weight: 600; }
   .rehber { background: #1e3a8a; color: #eff6ff; padding: 6px 10px; font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
   .rehber button { padding: 4px 10px; font-size: 13px; }
   .sehir-karti { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 7; background: #fffbeb; color: #1c1917; border: 3px solid #d97706; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 4px; max-height: 90%; overflow-y: auto; box-shadow: 0 8px 24px rgba(0,0,0,.45); }

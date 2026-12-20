@@ -103,6 +103,17 @@ export function iflasKontrol(w: World): void {
     f.eksiDk ??= w.dakika;
     if (f.eksiDk === w.dakika && f.insan) haberEkle(w, "firma", `${f.ad}: kasa eksiye düştü! 1 gün içinde düzelmezse banka otobüs satar`);
     if (w.dakika - f.eksiDk < balance.iflas.sureDk || (w.dakika - f.eksiDk) % 60 !== 0) continue;
+    // Önce banka, kredi limiti yettiği kadar otomatik kredi verir; yetmezse otobüs satar
+    // Acil kredi teminatı: otobüsler ve şubeler (kâr eğilimine bakılmaz)
+    const teminat = otobusleri(w, f).reduce((s, b) => s + otobusDegeri(b), 0) + f.subeler.length * balance.sube.kucukIl * 0.4;
+    const lim = Math.max(0, Math.round(teminat * balance.kredi.limitOrani - f.borc));
+    if (lim > 0) {
+      const t = Math.min(lim, -f.kasa + 5_000);
+      f.borc += t;
+      post(f, w.dakika, "kredi", t, "Kasa eksideydi: banka otomatik kredi verdi");
+      if (f.insan) haberEkle(w, "firma", `${f.ad}: kasa eksideydi, banka ${t.toLocaleString("tr-TR")} ₺ otomatik kredi verdi (günlük %2 faiz)`);
+      if (f.kasa >= 0) { f.eksiDk = undefined; continue; }
+    }
     // Banka en eski, yolda olmayan otobüsü satar
     const satilik = otobusleri(w, f).find((b) => !w.seferler.some((t) => t.otobusId === b.id && t.durum === "yolda"));
     if (satilik) {
