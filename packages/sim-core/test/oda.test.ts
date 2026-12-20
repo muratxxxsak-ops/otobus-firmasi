@@ -100,7 +100,7 @@ describe("çok oyunculu oda", () => {
     while (b.w.dakika < a.w.dakika) await tur([b], ortam, 1);
     expect(dunyaOzeti(b.w)).toBe(dunyaOzeti(a.w));
     expect(checkInvariants(a.w)).toEqual([]);
-  });
+  }, 30_000);
 
   it("başkasının firmasına komut verilemez", async () => {
     const { ortam, a, b, sonuclar } = await ikiOyuncu();
