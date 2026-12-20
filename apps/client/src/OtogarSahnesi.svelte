@@ -32,6 +32,8 @@
     gitti: boolean; bekleyen: Kisi[]; hareketli: Kisi[]; inen: number; binen: number; sonKisi: number;
   }
   const gorseller = new Map<string, Gorsel>();
+  /** Test için: sahne açıldığından beri görülen otobüs fazları (kısa süren fazlar da kaçmasın). */
+  const gorulenFazlar = new Set<Faz>();
   const anonsYapildi = new Set<string>();
   let anonsKuyrugu: string[] = [];
   let sonAnons = 0;
@@ -377,7 +379,9 @@
     const simdi = performance.now();
     if (anim) {
       for (const g of [...gorseller.values()]) {
+        gorulenFazlar.add(g.faz);
         if (g.faz !== "park") ilerlet(g, dt);
+        gorulenFazlar.add(g.faz);
         yolcuAdimi(g, dt, simdi);
       }
       ortamAdimi(dt, simdi);
@@ -523,7 +527,7 @@
     id = requestAnimationFrame(dongu);
     const durdur = ortamSesi();
     const korna = setInterval(() => { if (Math.random() < 0.3) ses.korna(); }, 9000);
-    (window as unknown as { __otogar: unknown }).__otogar = { zum: () => zum, plan: () => plan, gorseller: () => [...gorseller.values()].map((g) => ({ seferId: g.o.seferId, faz: g.faz, bekleyen: g.bekleyen.length, hareketli: g.hareketli.length, binen: g.binen, inen: g.inen })) };
+    (window as unknown as { __otogar: unknown }).__otogar = { fazlar: () => [...gorulenFazlar], zum: () => zum, plan: () => plan, gorseller: () => [...gorseller.values()].map((g) => ({ seferId: g.o.seferId, faz: g.faz, bekleyen: g.bekleyen.length, hareketli: g.hareketli.length, binen: g.binen, inen: g.inen })) };
     return () => { cancelAnimationFrame(id); durdur(); clearInterval(korna); speechSynthesis?.cancel?.(); };
   });
 </script>

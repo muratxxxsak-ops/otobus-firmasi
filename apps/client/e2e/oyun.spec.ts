@@ -623,6 +623,7 @@ test("otogarda otobüs yoldan gelip perona yanaşır, yolcular biner, geri manev
   while (Date.now() - bas < 60_000 && !(gorulen.has("gidiyor") && gorulen.size >= 4)) {
     const g = await page.evaluate(() => (window as any).__otogar.gorseller());
     for (const x of g) { gorulen.add(x.faz); binen = Math.max(binen, x.binen); }
+    for (const f of await page.evaluate(() => (window as any).__otogar.fazlar())) gorulen.add(f);
     if (gorulen.has("geliyor") && gorulen.size === 1) await sahne.screenshot({ path: "e2e/sonuc-otogar-gelis.png" });
     await page.waitForTimeout(150);
   }
