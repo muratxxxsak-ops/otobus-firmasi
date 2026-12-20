@@ -11,7 +11,7 @@
   import Logo from "./Logo.svelte";
   import { anons, ayarOku, ayarYaz, saatMetni, ses, sesiAc, type Ayarlar } from "./ses";
   import { SEHIR_KARTLARI } from "@otobus/data";
-  import { DESENLER, FIRMA_RENKLERI, LOGO_SEKILLERI, SERIT_RENKLERI, firmaBasHarfleri, IK_VARSAYILAN } from "@otobus/sim-core";
+  import { DESENLER, FIRMA_RENKLERI, LOGO_SEKILLERI, SERIT_RENKLERI, firmaBasHarfleri, IK_VARSAYILAN, OTO_KARAR_ADLARI, OTO_KARAR_SECENEKLERI, type OtoKararTuru } from "@otobus/sim-core";
   import { kaydet, kayitDurumu, sil, yedekDinle, yedekler, yedekYukle, yukle, type YedekBilgisi } from "./save";
   import { SURUM } from "./surum";
 
@@ -59,6 +59,12 @@
   let tekrarBekleme = $state(60);
   let acenteSehir = $state("");
   let sinirRed: number[] = $state([]);
+  let hepBoyle = $state(false);
+  const otoKararlar = Object.keys(OTO_KARAR_SECENEKLERI) as OtoKararTuru[];
+  function kartSecimi(k: { id: string; tur: string }, secim: string) {
+    if (hepBoyle && k.tur in OTO_KARAR_SECENEKLERI) { komut({ tip: "otoKarar", firmaId: benimId, tur: k.tur as OtoKararTuru, secim }); hepBoyle = false; return; }
+    komut({ tip: "kartSec", firmaId: benimId, kartId: k.id, secenek: secim });
+  }
   // Aşama 11: otogar sahnesi, takip, şehir kartları, kimlik, sesler
   let otogarSehir = $state("");
   let takipSefer = $state("");
@@ -716,10 +722,13 @@
           <button class="primary" onclick={() => { if (komut({ tip: "sinirKontrol", firmaId: benimId, kartId: k.id, reddedilen: sinirRed }) && !oda) { mesaj = sonKomutId === "hatasiz" ? "Kontrol hatasız geçti 👏" : "Kontrolde hata oldu: ayrıntılar seferin olaylarında."; mesajTuru = sonKomutId === "hatasiz" ? "bilgi" : "hata"; } sinirRed = []; }}>Kararı onayla ({sinirRed.length} red)</button>
         {:else}
         {#each k.secenekler as s}
-          <button class:primary={s.id === k.varsayilan} onclick={() => komut({ tip: "kartSec", firmaId: benimId, kartId: k.id, secenek: s.id })}>
+          <button class:primary={s.id === k.varsayilan} onclick={() => kartSecimi(k, s.id)}>
             <span>{s.ad}</span><small>{s.aciklama}</small>
           </button>
         {/each}
+        {#if k.tur in OTO_KARAR_SECENEKLERI}
+          <label class="secim"><input type="checkbox" aria-label="Bunu bir daha sorma" bind:checked={hepBoyle} /> <span>Bunu bir daha sorma, hep seçtiğimi yap<br /><small>Menü → Otomatik kararlar'dan değiştirebilirsin</small></span></label>
+        {/if}
         {/if}
         <small class="ipucu">{(surum, Math.max(0, k.sonDk - world.dakika))} oyun dakikası içinde seçmezsen vurgulu seçenek uygulanır{kartlarim.length > 1 ? ` · ${kartlarim.length - 1} karar daha bekliyor` : ""}</small>
       </div>
@@ -1273,6 +1282,18 @@
       {:else}
       <h3>Menü</h3>
       <p class="surum">Sürüm: {SURUM}</p>
+      <div class="kart" aria-label="Otomatik kararlar">
+        <strong>🤖 Otomatik kararlar</strong>
+        <span class="ipucu">Seçtiğin olaylarda kart çıkmaz, karar kendiliğinden verilir ve seferin olaylarına yazılır.</span>
+        {#each otoKararlar as tur}
+          <label>{OTO_KARAR_ADLARI[tur]}
+            <select aria-label={`Otomatik karar: ${OTO_KARAR_ADLARI[tur]}`} value={ben?.otoKarar?.[tur] ?? ""} onchange={(e) => komut({ tip: "otoKarar", firmaId: benimId, tur, secim: e.currentTarget.value || null })}>
+              <option value="">Bana sor</option>
+              {#each OTO_KARAR_SECENEKLERI[tur] as s}<option value={s.id}>{s.ad}</option>{/each}
+            </select>
+          </label>
+        {/each}
+      </div>
       {#if oda}
         <div class="kart">
           <strong>Oda {odaBilgisi()?.kod}</strong>

@@ -7,7 +7,7 @@ import { roadKm } from "./geo.js";
 import { post } from "./ledger.js";
 import { biletFiyati, tabanFiyat } from "./pricing.js";
 import { chance, createRng, poisson, range } from "./rng.js";
-import type { Bus, Company, Hat, IkAyar, Personel, PriceRule, SpeedRule, Trip, World } from "./types.js";
+import type { Bus, Company, Hat, IkAyar, OtoKararTuru, Personel, PriceRule, SpeedRule, Trip, World } from "./types.js";
 import { IK_VARSAYILAN, ikAdimi } from "./ik.js";
 import {
   adaylariTamamla, ekonomiAdimi, haberEkle, ikramMaliyeti, konforPuani, personelBul, personeliBirak, puanIsle, yeniPersonel,
@@ -16,7 +16,7 @@ import { botAdimi, personelTransferi } from "./bot.js";
 import { feribotKuraliHatasi, feribotSegmentleri, feribotUcreti, gerekenIzinler, sinirEkSureleri, sinirGecisi, sinirKarari, sinirNoktalari } from "./sinir.js";
 import { BORSA_KOMUTLARI, bankaKurtarma, borsaGunBasi, borsaKomutu, borsaSaatlik, hisseFiyatiHesapla, iflasKontrol, yeniHisse, type BorsaKomutu } from "./borsa.js";
 import { bosGun, gorevDegistir, gorevGunBasi, gorevleriGuncelle, gorevTopla, ilkGorevler, kaliciGorevler, seferGorevleri } from "./gorev.js";
-import { dakikaOlayi, havaEtkisi, havaUret, kartUygula, kartZamanAsimi, molaKontrol, olayBaslat, sigortaPrimi, surusBaglami } from "./olaylar.js";
+import { dakikaOlayi, havaEtkisi, havaUret, kartUygula, OTO_KARAR_SECENEKLERI, kartZamanAsimi, molaKontrol, olayBaslat, sigortaPrimi, surusBaglami } from "./olaylar.js";
 
 export const HIZ: Record<SpeedRule, { hiz: number; yakit: number }> = {
   yavas: { hiz: 0.9, yakit: 0.92 },
@@ -57,7 +57,7 @@ export function createWorld(tohum: number, sehirler: City[] = loadAllCities()): 
 }
 
 /** Eski sürüm kayıtlarını yeni sürüme taşır (eksik alanlar varsayılanla doldurulur). */
-export const KAYIT_SURUMU = 11;
+export const KAYIT_SURUMU = 12;
 
 export function kayitGoc(w: World): World {
   const v = w as unknown as { surum: number };
@@ -109,6 +109,8 @@ export function kayitGoc(w: World): World {
   if (v.surum < 10) for (const c of loadAllCities()) w.sehirler[c.id] ??= c;
   // v11: otomatik İK (oyuncu firmalarında açık başlar)
   if (v.surum < 11) for (const f of w.firmalar) if (f.insan) f.ik ??= { ...IK_VARSAYILAN };
+  // v12: molalar oyuncu firmalarında kendiliğinden verilir (her seferde kart açmasın)
+  if (v.surum < 12) for (const f of w.firmalar) if (f.insan) f.otoKarar ??= { mola: "ver" };
   // v8: firma kimliği
   w.firmalar.forEach((f, i) => { f.kimlik ??= varsayilanKimlik(w, i); });
   for (const f of w.firmalar) if (!f.hisse.fiyat) { f.hisse.fiyat = hisseFiyatiHesapla(w, f); f.hisse.gecmis = [f.hisse.fiyat]; }
@@ -191,6 +193,7 @@ export type Command =
   | { tip: "personelCikar"; firmaId: string; personelId: string }
   | { tip: "personelAta"; firmaId: string; personelId: string; otobusId: string | null }
   | { tip: "ikAyar"; firmaId: string; ayar: Partial<IkAyar> }
+  | { tip: "otoKarar"; firmaId: string; tur: OtoKararTuru; secim: string | null }
   | { tip: "bakimYap"; firmaId: string; otobusId: string }
   | { tip: "eklentiTak"; firmaId: string; otobusId: string; eklenti: EklentiId }
   | { tip: "eklentiIptal"; firmaId: string; otobusId: string; eklenti: EklentiId }
@@ -302,6 +305,7 @@ export function applyCommand(w: World, cmd: Command): Result {
         reklamlar: [],
         sadakat: false,
         ...(cmd.insan ? { ik: { ...IK_VARSAYILAN, acik: !!cmd.ik } } : {}),
+        ...(cmd.insan && cmd.ik ? { otoKarar: { mola: "ver" } } : {}),
       };
       f.hisse = yeniHisse(f);
       if (cmd.sahip) {
@@ -483,6 +487,20 @@ export function applyCommand(w: World, cmd: Command): Result {
       const y = { ...(f.ik ?? IK_VARSAYILAN), ...cmd.ayar };
       if (!Number.isInteger(y.minYildiz) || y.minYildiz < 1 || y.minYildiz > 5) return hata("Yıldız 1-5 arası olmalı");
       f.ik = { acik: !!y.acik, minYildiz: y.minYildiz, hostes: !!y.hostes, yedek: !!y.yedek, iyilestir: !!y.iyilestir };
+      return { ok: true };
+    }
+    case "otoKarar": {
+      const f = firma(w, cmd.firmaId);
+      if (!f) return hata("Firma bulunamadı");
+      if (!(cmd.tur in OTO_KARAR_SECENEKLERI)) return hata("Bu karar otomatik yapılamaz");
+      if (cmd.secim !== null && !OTO_KARAR_SECENEKLERI[cmd.tur].some((s) => s.id === cmd.secim)) return hata("Geçersiz seçim");
+      f.otoKarar ??= {};
+      if (cmd.secim === null) delete f.otoKarar[cmd.tur];
+      else {
+        f.otoKarar[cmd.tur] = cmd.secim;
+        // Bekleyen aynı türdeki kartlar da hemen bu seçimle kapanır
+        for (const k of w.kartlar.filter((x) => x.firmaId === f.id && x.tur === cmd.tur && !x.sinir && x.secenekler.some((s) => s.id === cmd.secim))) kartUygula(w, k, cmd.secim);
+      }
       return { ok: true };
     }
     case "personelAta": {

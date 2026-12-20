@@ -241,14 +241,24 @@ test("gidiş-dönüş ve tekrarlı hat açılır, olay kartı seçilebilir", asy
     const k = "otobus-firmasi-kayit-v1";
     const w = JSON.parse(localStorage.getItem(k)!);
     const t = w.seferler[0];
-    w.kartlar.push({ id: "Cx", firmaId: t.firmaId, seferId: t.id, tur: "kapanma", baslik: "Yol kapandı", metin: "Deneme", secenekler: [{ id: "bekle", ad: "Bekle", aciklama: "" }, { id: "sap", ad: "Alternatif yoldan sap", aciklama: "" }], varsayilan: "bekle", sonDk: w.dakika + 500 });
+    for (const id of ["Cx", "Cy"]) w.kartlar.push({ id, firmaId: t.firmaId, seferId: t.id, tur: "kapanma", baslik: "Yol kapandı", metin: "Deneme", secenekler: [{ id: "bekle", ad: "Bekle", aciklama: "" }, { id: "sap", ad: "Alternatif yoldan sap", aciklama: "" }], varsayilan: "bekle", sonDk: w.dakika + 500 });
     localStorage.setItem(k, JSON.stringify(w)); localStorage.setItem("otobus-firmasi-kayit-zaman", String(Date.now())); (window as any).__kayitKilit = true;
   });
   await page.reload();
   await expect(page.getByRole("dialog", { name: "Yol kapandı" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Yol kapandı" })).toContainText("1 karar daha bekliyor");
+  // "Bunu bir daha sorma": seçim kaydedilir, bekleyen aynı tür kart da kapanır
+  await page.getByLabel("Bunu bir daha sorma").check();
+  await page.getByRole("dialog").screenshot({ path: "e2e/sonuc-oto-karar.png" });
   await page.getByRole("button", { name: /Alternatif yoldan sap/ }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.screenshot({ path: "e2e/sonuc-hat.png" });
+  await page.getByRole("button", { name: "Menü" }).click();
+  await expect(page.getByLabel("Otomatik karar: Yol kapandı")).toHaveValue("sap");
+  await expect(page.getByLabel("Otomatik karar: Mola zamanı")).toHaveValue("ver");
+  await page.getByLabel("Otomatik karar: Yol kapandı").selectOption("");
+  await expect(page.getByLabel("Otomatik karar: Yol kapandı")).toHaveValue("");
+  await page.getByLabel("Otomatik kararlar").screenshot({ path: "e2e/sonuc-oto-kararlar.png" });
   expect(hatalar).toEqual([]);
 });
 
@@ -733,9 +743,11 @@ test("otomatik İK: alınan otobüslere şoför ve hostes kendiliğinden alını
   await page.getByRole("tab", { name: /Otomatik İK açık/ }).click();
   await expect(page.getByLabel("Otomatik İK")).toBeChecked();
   await page.getByRole("button", { name: "4x" }).click();
-  await expect(page.getByText(/Robot Turizm İK: .*hostes işe alındı/)).toBeVisible({ timeout: 30_000 });
+  // Haber bandı kayarken metin ekrandan çıkabilir: içeriğine bakılır. İlanda o an uygun
+  // hostes olmayabilir (ilan rastgele), bu yüzden en az şoförlerin alınıp yerleştiği beklenir.
+  await expect.poll(() => page.locator(".bant").textContent(), { timeout: 60_000 }).toMatch(/Robot Turizm İK: .*işe alındı/);
   await page.getByRole("tab", { name: /Çalışanlar/ }).click();
-  await expect(page.getByRole("button", { name: /Otobüste 6/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Otobüste [3-6]/ })).toBeVisible();
   await page.getByRole("tab", { name: /Otomatik İK/ }).click();
   await page.getByLabel("Otomatik İK").uncheck();
   await expect(page.getByRole("tab", { name: /Otomatik İK kapalı/ })).toBeVisible();

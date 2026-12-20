@@ -59,6 +59,8 @@ export interface Company {
   uyku?: boolean;
   /** Otomatik insan kaynakları ayarı (sadece oyuncu firmaları). */
   ik?: IkAyar;
+  /** Olay kartı türüne göre otomatik seçim: varsa kart sorulmadan bu seçenek uygulanır. */
+  otoKarar?: Partial<Record<OtoKararTuru, string>>;
   /** Uykuya daldığı an ve o andaki kasa ("sen yokken" özeti için). */
   uykuBas?: { dk: number; kasa: number };
   /** Süren reklam kampanyaları (bilinirlik). */
@@ -140,6 +142,8 @@ export interface Gorev {
   personelId?: string;
 }
 
+/** Otomatik karara bağlanabilen kart türleri. */
+export type OtoKararTuru = "mola" | "kaza" | "kapanma" | "ariza";
 export type OlayTuru = "radar" | "polis" | "kaza" | "kapanma" | "ariza" | "mola" | "yolcu" | "hava" | "sinir";
 
 /** Oyuncudan karar bekleyen olay kartı. Süresi dolarsa varsayılan seçenekle kapanır. */
@@ -344,7 +348,7 @@ export interface CityEvent {
 }
 
 export interface World {
-  surum: 11;
+  surum: 12;
   tohum: number;
   rng: RngState;
   dakika: number;

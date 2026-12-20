@@ -1,7 +1,7 @@
 import { balance } from "@otobus/data";
 import { describe, expect, it } from "vitest";
 import {
-  applyCommand, createRng, dakikaOlayi, firma, memnuniyet, olayBaslat, olayOlasiliklari, otobus, sefer, step,
+  applyCommand, createRng, createWorld, dakikaOlayi, firma, memnuniyet, olayBaslat, olayOlasiliklari, otobus, sefer, step,
   type SurusBaglami, type World,
 } from "../src/index.js";
 import { ok, ornekDunya, runChecked } from "./helpers.js";
@@ -123,6 +123,37 @@ describe("karar kartları", () => {
     const ceza = firma(w, firmaId)!.ledger.toplam.ceza ?? 0;
     olayBaslat(w, t, "polis", yeniId(w));
     expect(firma(w, firmaId)!.ledger.toplam.ceza).toBe(ceza - balance.olay.molaIhlaliCezaTl);
+  });
+});
+
+describe("otomatik kararlar", () => {
+  it("mola otomatik verilir, kart açılmaz; yeni oyuncu firmasında varsayılan budur", () => {
+    const { w, t, firmaId } = yoldaSefer(6, ["34", "61"]);
+    ok(w, { tip: "otoKarar", firmaId, tur: "mola", secim: "ver" });
+    let surdu = false;
+    for (let i = 0; i < 900 && t.durum === "yolda"; i++) {
+      step(w);
+      for (const k of [...w.kartlar]) ok(w, { tip: "kartSec", firmaId, kartId: k.id, secenek: k.varsayilan });
+      expect(w.kartlar.some((k) => k.tur === "mola")).toBe(false);
+      if (t.olaylar.some((o) => o.tur === "mola" && o.metin.includes("Mola ver"))) surdu = true;
+    }
+    expect(surdu).toBe(true);
+    const y = createWorld(3);
+    const id = ok(y, { tip: "firmaKur", ad: "Oto Turizm", insan: true, ilkSube: "34", ik: true });
+    expect(firma(y, id)!.otoKarar).toEqual({ mola: "ver" });
+  });
+
+  it("otomatik karar seçilince bekleyen aynı kartlar kapanır, kaldırılınca yine sorulur; geçersiz seçim reddedilir", () => {
+    const { w, t, firmaId } = yoldaSefer(5);
+    olayBaslat(w, t, "ariza", yeniId(w));
+    expect(w.kartlar).toHaveLength(1);
+    expect(applyCommand(w, { tip: "otoKarar", firmaId, tur: "ariza", secim: "uc" }).ok).toBe(false);
+    ok(w, { tip: "otoKarar", firmaId, tur: "ariza", secim: "yardim" });
+    expect(w.kartlar).toHaveLength(0);
+    expect(t.beklemeDk).toBe(balance.olay.yolYardimiDk);
+    ok(w, { tip: "otoKarar", firmaId, tur: "ariza", secim: null });
+    olayBaslat(w, t, "ariza", yeniId(w));
+    expect(w.kartlar).toHaveLength(1);
   });
 });
 

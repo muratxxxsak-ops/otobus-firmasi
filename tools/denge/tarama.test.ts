@@ -2,7 +2,7 @@
 // Her gün kurallar, takılan seferler, NaN değerler ve kayıt/yükleme eşitliği denetlenir.
 // Çalıştırma: TOHUM=1,2 GUN=30 npx vitest run --config tools/denge/vitest.config.ts tarama
 import { describe, expect, it } from "vitest";
-import { applyCommand, botlariKur, checkInvariants, createRng, dunyaOzeti, kayitGoc, range, step, type Command, type World } from "../../packages/sim-core/src/index.js";
+import { applyCommand, botlariKur, checkInvariants, createRng, dunyaOzeti, kayitGoc, OTO_KARAR_SECENEKLERI, range, step, type Command, type World } from "../../packages/sim-core/src/index.js";
 const EKLENTILER = { klima: 1, ekran: 1, wifi: 1, usb: 1, muzik: 1, diz: 1, hgs: 1, takograf: 1, gps: 1 };
 
 const GUN = Number(process.env.GUN ?? 20);
@@ -21,7 +21,7 @@ function rastgeleKomut(w: World, fid: string, r: ReturnType<typeof createRng>): 
   const benimSeferler = w.seferler.filter((t) => t.firmaId === fid && t.durum === "satista");
   const kart = w.kartlar.find((k) => k.firmaId === fid);
   if (kart && x < 0.5) return { tip: "kartSec", firmaId: fid, kartId: kart.id, secenek: sec(r, kart.secenekler).id };
-  const secim = Math.floor(range(r, 0, 20));
+  const secim = Math.floor(range(r, 0, 22));
   switch (secim) {
     case 0: case 1: return { tip: "otobusAl", firmaId: fid, otobusTipi: sec(r, ["2+1", "2+2", "1+1"] as const), yakit: "dizel", ikinciEl: range(r, 0, 1) < 0.6, sehirId: sec(r, f.subeler) };
     case 2: if (aday.length) return { tip: "personelAl", firmaId: fid, personelId: sec(r, aday).id }; return;
@@ -51,7 +51,8 @@ function rastgeleKomut(w: World, fid: string, r: ReturnType<typeof createRng>): 
     case 17: { const g = sec(r, w.firmalar.filter((y) => y.id !== fid)); if (g) return { tip: "hisseAl", firmaId: fid, hedefId: g.id, adet: 10 }; return; }
     case 18: if (b) return { tip: "sponsorAyarla", firmaId: fid, otobusId: b.id, acik: x < 0.5 }; return;
     case 19: if (x < 0.15) return { tip: "ikAyar", firmaId: fid, ayar: { acik: x > 0.03, hostes: x > 0.06, yedek: x > 0.09, minYildiz: 1 + Math.floor(x * 30) % 4 } }; return;
-    case 19: return { tip: "acenteAc", firmaId: fid, sehirId: sec(r, sehirler) };
+    case 21: if (x < 0.2) { const tur = sec(r, ["mola", "kaza", "kapanma", "ariza"] as const); return { tip: "otoKarar", firmaId: fid, tur, secim: x < 0.05 ? null : sec(r, OTO_KARAR_SECENEKLERI[tur]).id }; } return;
+    case 20: return { tip: "acenteAc", firmaId: fid, sehirId: sec(r, sehirler) };
   }
 }
 

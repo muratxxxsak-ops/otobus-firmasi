@@ -4,7 +4,7 @@ import { gun, yazTatiliMi } from "./calendar.js";
 import { haberEkle } from "./ekonomi.js";
 import { post } from "./ledger.js";
 import { chance, int, next, range, type RngState } from "./rng.js";
-import type { Bus, Company, HavaOlayi, Kart, OlayTuru, SpeedRule, Trip, World } from "./types.js";
+import type { Bus, Company, HavaOlayi, Kart, OlayTuru, OtoKararTuru, SpeedRule, Trip, World } from "./types.js";
 
 // ---------------------------------------------------------------- olasılıklar (saf fonksiyonlar, testlenir)
 
@@ -92,11 +92,27 @@ export function havaEtkisi(w: World, t: Trip): { hiz: number; kaza: number; tur?
 
 type Secenek = Kart["secenekler"][number];
 
+/** Otomatik karara bağlanabilen kartların seçenekleri (ayar ekranı için). */
+export const OTO_KARAR_SECENEKLERI: Record<OtoKararTuru, { id: string; ad: string }[]> = {
+  mola: [{ id: "ver", ad: "Mola ver" }, { id: "atla", ad: "Molayı atla" }],
+  kaza: [{ id: "ikram", ad: "Özür ve ikram" }, { id: "iade", ad: "Biletin yarısını iade et" }, { id: "hicbir", ad: "Hiçbir şey yapma" }],
+  kapanma: [{ id: "bekle", ad: "Bekle" }, { id: "sap", ad: "Alternatif yoldan sap (şoför 3 yıldız ve üstüyse)" }],
+  ariza: [{ id: "yardim", ad: "Yol yardımı çağır" }, { id: "aktar", ad: "Yolcuları aktar" }],
+};
+export const OTO_KARAR_ADLARI: Record<OtoKararTuru, string> = { mola: "Mola zamanı", kaza: "Kaza", kapanma: "Yol kapandı", ariza: "Arıza" };
+
 function kartAc(w: World, t: Trip, f: Company, tur: OlayTuru, baslik: string, metin: string, secenekler: Secenek[], varsayilan: string, yeniId: (o: string) => string): void {
   const kart: Kart = { id: yeniId("C"), firmaId: f.id, seferId: t.id, tur, baslik, metin, secenekler, varsayilan, sonDk: w.dakika + balance.olay.kartSuresiDk };
   if (!f.insan) {
     // Botlar ve oyuncu yokken: varsayılan seçenek hemen uygulanır.
     kartUygula(w, kart, varsayilan);
+    return;
+  }
+  // Oyuncu bu kart türü için otomatik karar seçtiyse sorulmaz
+  const oto = f.otoKarar?.[tur as OtoKararTuru];
+  if (oto && secenekler.some((s) => s.id === oto)) {
+    w.kartlar.push(kart);
+    kartUygula(w, kart, oto);
     return;
   }
   w.kartlar.push(kart);
