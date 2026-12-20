@@ -18,3 +18,4 @@ export * from "./sinir.js";
 export * from "./kimlik.js";
 export * from "./reklam.js";
 export * from "./otogarPlan.js";
+export * from "./ik.js";

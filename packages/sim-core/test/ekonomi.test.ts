@@ -1,6 +1,7 @@
 import { balance } from "@otobus/data";
 import { describe, expect, it } from "vitest";
 import {
+  adayHedefi,
   adaylar, applyCommand, bakimBilgisi, biletFiyati, calisanlar, createWorld, firma, giseTahmini, kayitGoc, memnuniyet, otobus,
   sefer, step, tabanFiyat, type World,
 } from "../src/index.js";
@@ -38,7 +39,7 @@ describe("personel", () => {
     const onceki = adaylar(w).map((p) => p.id).join();
     runChecked(w, 1440);
     expect(-(firma(w, firmaId)!.ledger.toplam.personel ?? 0)).toBe(beklenen);
-    expect(adaylar(w)).toHaveLength(balance.personel.adaySayisi);
+    expect(adaylar(w)).toHaveLength(adayHedefi(w));
     expect(adaylar(w).map((p) => p.id).join()).not.toBe(onceki);
   });
 
@@ -227,7 +228,7 @@ describe("kayıt göçü", () => {
     for (const f of eski.firmalar) delete f.yorumlar;
     for (const b of eski.otobusler) { delete b.eklentiler; delete b.soforId; }
     const yeni = kayitGoc(eski);
-    expect(yeni.surum).toBe(10);
+    expect(yeni.surum).toBe(11);
     expect(yeni.otobusler.every((b) => b.soforId)).toBe(true);
     expect(adaylar(yeni).length).toBeGreaterThan(0);
     runChecked(yeni, 100);
@@ -274,7 +275,8 @@ describe("iş ilanı", () => {
     for (const p of adaylar(w).slice(0, 3)) applyCommand(w, { tip: "personelAl", firmaId: id.id!, personelId: p.id });
     expect(adaylar(w).length).toBe(n - 3);
     for (let i = 0; i < 60; i++) step(w);
-    expect(adaylar(w).length).toBe(n);
+    expect(adaylar(w).length).toBe(adayHedefi(w));
+    expect(adayHedefi(w)).toBeGreaterThanOrEqual(n);
   });
 });
 

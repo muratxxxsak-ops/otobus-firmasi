@@ -86,7 +86,8 @@ function botKarar(w: World, f: Company): void {
   // 1) Ekip: şoförsüz otobüse şoför, zor/orta botlar host da alır.
   for (const b of filo) {
     if (!b.soforId) ekipAl(w, f, "sofor", a.yedek);
-    if (a.hostes && !b.hostesId && f.kasa > a.yedek * 2) ekipAl(w, f, "hostes", a.yedek);
+    // Hostes maaşı ekonomi otobüste ikramla geri dönmez: botlar sadece konfor/VIP otobüse hostes alır.
+    if (a.hostes && !b.hostesId && busType(b.tip).biletCarpani > 1.2 && f.kasa > a.yedek * 2) ekipAl(w, f, "hostes", a.yedek);
   }
 
   // 2) Bakım

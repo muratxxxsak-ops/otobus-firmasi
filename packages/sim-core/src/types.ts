@@ -57,6 +57,8 @@ export interface Company {
   eksiDk?: number;
   /** Çok oyunculuda sahibi çevrimdışıyken firma uyur: sabit giderler ve banka süresi durur. */
   uyku?: boolean;
+  /** Otomatik insan kaynakları ayarı (sadece oyuncu firmaları). */
+  ik?: IkAyar;
   /** Uykuya daldığı an ve o andaki kasa ("sen yokken" özeti için). */
   uykuBas?: { dk: number; kasa: number };
   /** Süren reklam kampanyaları (bilinirlik). */
@@ -199,6 +201,18 @@ export interface Yorum {
   metin: string;
 }
 
+export interface IkAyar {
+  acik: boolean;
+  /** İlandan alınacak en düşük tecrübe yıldızı. */
+  minYildiz: number;
+  /** Hostes de alınıp yerleştirilsin mi. */
+  hostes: boolean;
+  /** Yorgun çalışanı dinlenmiş yedekle değiştir, her rolde 1 yedek tut. */
+  yedek: boolean;
+  /** Günde bir zayıf çalışanı ilandaki daha tecrübelisiyle değiştir. */
+  iyilestir: boolean;
+}
+
 export interface Personel {
   id: string;
   /** null: iş ilanındaki aday. */
@@ -330,7 +344,7 @@ export interface CityEvent {
 }
 
 export interface World {
-  surum: 10;
+  surum: 11;
   tohum: number;
   rng: RngState;
   dakika: number;

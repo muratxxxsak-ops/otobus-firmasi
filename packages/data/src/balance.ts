@@ -134,7 +134,10 @@ export const balance = {
     baslangicSofor: 3,
     baslangicSoforYildiz: 2,
     /** İş ilanında bekleyen aday sayısı (her gün yarısı yenilenir). */
-    adaySayisi: 8,
+    adaySayisi: 10,
+    /** Her firma için ilana eklenen aday (bütün firmalar aynı ilandan alır), en fazla adayEnFazla. */
+    firmaBasinaAday: 2,
+    adayEnFazla: 40,
     /** Sürüş saati başına moral kaybı, boşta saat başına kazanç. */
     moralKayipSaat: 1.2,
     moralKazancSaat: 2,

@@ -713,3 +713,30 @@ test("ilçeler yakınlaşınca görünür, ilçeye sefer açılır, ilçe ilk ya
   await expect(page.locator(".sefer").first()).toContainText("Alanya");
   expect(hatalar).toEqual([]);
 });
+
+test("otomatik İK: alınan otobüslere şoför ve hostes kendiliğinden alınıp yerleştirilir", async ({ page }) => {
+  const hatalar: string[] = [];
+  page.on("pageerror", (e) => hatalar.push(e.message));
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Robot Turizm");
+  await page.locator("select").first().selectOption("34");
+  await page.getByLabel("Rakip firma sayısı").selectOption("0");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await page.getByRole("button", { name: "Filo" }).click();
+  await page.getByRole("tab", { name: "Otobüs al" }).click();
+  await page.getByRole("group", { name: "Adet" }).getByRole("button", { name: "3", exact: true }).click();
+  await page.getByRole("button", { name: "3 otobüs satın al" }).click();
+  await page.getByRole("button", { name: "Personel" }).click();
+  await page.getByRole("tab", { name: /Otomatik İK açık/ }).click();
+  await expect(page.getByLabel("Otomatik İK")).toBeChecked();
+  await page.getByRole("button", { name: "4x" }).click();
+  await expect(page.getByText(/Robot Turizm İK: .*hostes işe alındı/)).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("tab", { name: /Çalışanlar/ }).click();
+  await expect(page.getByRole("button", { name: /Otobüste 6/ })).toBeVisible();
+  await page.getByRole("tab", { name: /Otomatik İK/ }).click();
+  await page.getByLabel("Otomatik İK").uncheck();
+  await expect(page.getByRole("tab", { name: /Otomatik İK kapalı/ })).toBeVisible();
+  await page.getByLabel("Otomatik İK").check();
+  await page.screenshot({ path: "e2e/sonuc-ik.png" });
+  expect(hatalar).toEqual([]);
+});

@@ -50,6 +50,7 @@ function rastgeleKomut(w: World, fid: string, r: ReturnType<typeof createRng>): 
     case 16: return { tip: "reklamVer", firmaId: fid, tur: sec(r, ["billboard", "sosyal", "bayram"] as const), sehirId: sec(r, f.subeler) };
     case 17: { const g = sec(r, w.firmalar.filter((y) => y.id !== fid)); if (g) return { tip: "hisseAl", firmaId: fid, hedefId: g.id, adet: 10 }; return; }
     case 18: if (b) return { tip: "sponsorAyarla", firmaId: fid, otobusId: b.id, acik: x < 0.5 }; return;
+    case 19: if (x < 0.15) return { tip: "ikAyar", firmaId: fid, ayar: { acik: x > 0.03, hostes: x > 0.06, yedek: x > 0.09, minYildiz: 1 + Math.floor(x * 30) % 4 } }; return;
     case 19: return { tip: "acenteAc", firmaId: fid, sehirId: sec(r, sehirler) };
   }
 }
@@ -123,7 +124,7 @@ import { createWorld } from "../../packages/sim-core/src/index.js";
 function createWorldWith(tohum: number): World {
   const w = createWorld(tohum);
   for (const [ad, sube] of [["Abi Turizm", "34"], ["Kardeş Turizm", "42"]] as const) {
-    const r = applyCommand(w, { tip: "firmaKur", ad, insan: true, ilkSube: sube, sahip: ad });
+    const r = applyCommand(w, { tip: "firmaKur", ad, insan: true, ilkSube: sube, sahip: ad, ik: true });
     if (!r.ok) throw new Error(r.hata);
   }
   botlariKur(w, 6, "orta");

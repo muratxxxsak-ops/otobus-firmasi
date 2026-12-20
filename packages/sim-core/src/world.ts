@@ -7,7 +7,8 @@ import { roadKm } from "./geo.js";
 import { post } from "./ledger.js";
 import { biletFiyati, tabanFiyat } from "./pricing.js";
 import { chance, createRng, poisson, range } from "./rng.js";
-import type { Bus, Company, Hat, Personel, PriceRule, SpeedRule, Trip, World } from "./types.js";
+import type { Bus, Company, Hat, IkAyar, Personel, PriceRule, SpeedRule, Trip, World } from "./types.js";
+import { IK_VARSAYILAN, ikAdimi } from "./ik.js";
 import {
   adaylariTamamla, ekonomiAdimi, haberEkle, ikramMaliyeti, konforPuani, personelBul, personeliBirak, puanIsle, yeniPersonel,
 } from "./ekonomi.js";
@@ -56,7 +57,7 @@ export function createWorld(tohum: number, sehirler: City[] = loadAllCities()): 
 }
 
 /** Eski sürüm kayıtlarını yeni sürüme taşır (eksik alanlar varsayılanla doldurulur). */
-export const KAYIT_SURUMU = 10;
+export const KAYIT_SURUMU = 11;
 
 export function kayitGoc(w: World): World {
   const v = w as unknown as { surum: number };
@@ -106,6 +107,8 @@ export function kayitGoc(w: World): World {
   for (const f of w.firmalar) { f.reklamlar ??= []; f.sadakat ??= false; }
   // v10: ilçe durakları ve yeni yurt dışı şehirleri (eski kayıtta olmayan şehirler eklenir)
   if (v.surum < 10) for (const c of loadAllCities()) w.sehirler[c.id] ??= c;
+  // v11: otomatik İK (oyuncu firmalarında açık başlar)
+  if (v.surum < 11) for (const f of w.firmalar) if (f.insan) f.ik ??= { ...IK_VARSAYILAN };
   // v8: firma kimliği
   w.firmalar.forEach((f, i) => { f.kimlik ??= varsayilanKimlik(w, i); });
   for (const f of w.firmalar) if (!f.hisse.fiyat) { f.hisse.fiyat = hisseFiyatiHesapla(w, f); f.hisse.gecmis = [f.hisse.fiyat]; }
@@ -161,7 +164,7 @@ export function sehir(w: World, id: string): City {
 // ---------------------------------------------------------------- komutlar
 
 export type Command =
-  | { tip: "firmaKur"; ad: string; insan: boolean; ilkSube: string; /** Çok oyunculuda firmanın sahibi olan oyuncu. */ sahip?: string }
+  | { tip: "firmaKur"; ad: string; insan: boolean; ilkSube: string; /** Çok oyunculuda firmanın sahibi olan oyuncu. */ sahip?: string; /** Otomatik İK açık başlasın (oyunda açık, testlerde kapalı). */ ik?: boolean }
   | { tip: "firmaKimlik"; firmaId: string; kimlik: Partial<FirmaKimligi> }
   /** Yalnızca oda kurucusunun telefonu üretir: sahibi çevrimdışı olan firma uyur ya da uyanır. */
   | { tip: "firmaUyku"; firmaId: string; uyku: boolean }
@@ -187,6 +190,7 @@ export type Command =
   | { tip: "personelAl"; firmaId: string; personelId: string }
   | { tip: "personelCikar"; firmaId: string; personelId: string }
   | { tip: "personelAta"; firmaId: string; personelId: string; otobusId: string | null }
+  | { tip: "ikAyar"; firmaId: string; ayar: Partial<IkAyar> }
   | { tip: "bakimYap"; firmaId: string; otobusId: string }
   | { tip: "eklentiTak"; firmaId: string; otobusId: string; eklenti: EklentiId }
   | { tip: "eklentiIptal"; firmaId: string; otobusId: string; eklenti: EklentiId }
@@ -297,6 +301,7 @@ export function applyCommand(w: World, cmd: Command): Result {
         kimlik: varsayilanKimlik(w, w.firmalar.length),
         reklamlar: [],
         sadakat: false,
+        ...(cmd.insan ? { ik: { ...IK_VARSAYILAN, acik: !!cmd.ik } } : {}),
       };
       f.hisse = yeniHisse(f);
       if (cmd.sahip) {
@@ -470,6 +475,14 @@ export function applyCommand(w: World, cmd: Command): Result {
       if (!p || p.firmaId !== cmd.firmaId) return hata("Çalışan bulunamadı");
       if (p.otobusId && otobusYolda(w, p.otobusId)) return hata("Otobüs yolda: çalışan otobüs varınca çıkarılabilir");
       personeliBirak(w, p);
+      return { ok: true };
+    }
+    case "ikAyar": {
+      const f = firma(w, cmd.firmaId);
+      if (!f) return hata("Firma bulunamadı");
+      const y = { ...(f.ik ?? IK_VARSAYILAN), ...cmd.ayar };
+      if (!Number.isInteger(y.minYildiz) || y.minYildiz < 1 || y.minYildiz > 5) return hata("Yıldız 1-5 arası olmalı");
+      f.ik = { acik: !!y.acik, minYildiz: y.minYildiz, hostes: !!y.hostes, yedek: !!y.yedek, iyilestir: !!y.iyilestir };
       return { ok: true };
     }
     case "personelAta": {
@@ -1013,6 +1026,7 @@ export function step(w: World): void {
   bekleyenEklentiler(w);
   // İş ilanı her oyun saatinde tamamlanır: işe alınan ya da rakiplerin kaptığı adayın yerine yenisi gelir
   if (w.dakika % 60 === 0) adaylariTamamla(w, (o) => yeniId(w, o));
+  ikAdimi(w);
   iflasKontrol(w);
   for (const b of w.otobusler) {
     if (b.bakimBitisDk !== undefined && w.dakika >= b.bakimBitisDk) {

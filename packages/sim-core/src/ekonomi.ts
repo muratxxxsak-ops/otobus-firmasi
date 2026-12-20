@@ -44,13 +44,21 @@ export const adaylar = (w: World) => w.personel.filter((p) => p.firmaId === null
 export const calisanlar = (w: World, firmaId: string) => w.personel.filter((p) => p.firmaId === firmaId);
 export const personelBul = (w: World, id: string | undefined) => (id ? w.personel.find((p) => p.id === id) : undefined);
 
-/** İş ilanını tamamlar: eksik aday kadar yeni aday ekler (yaklaşık 2/3 şoför). */
+/** İlandaki aday sayısı: firma sayısıyla büyür (her firma aynı ilandan alır). */
+export function adayHedefi(w: World): number {
+  const k = balance.personel;
+  return Math.min(k.adayEnFazla, k.adaySayisi + k.firmaBasinaAday * w.firmalar.length);
+}
+
+/** İş ilanını tamamlar: eksik aday kadar yeni aday ekler (yarısı şoför, üçte biri hostes, en az 1 evrak memuru). */
 export function adaylariTamamla(w: World, yeniId: (onek: string) => string): void {
-  const n = balance.personel.adaySayisi;
+  const n = adayHedefi(w);
   while (adaylar(w).length < n) {
-    const sofor = adaylar(w).filter((p) => p.rol === "sofor").length;
-    const evrak = adaylar(w).filter((p) => p.rol === "evrak").length;
-    const rol: PersonelRol = sofor < Math.ceil((n * 2) / 3) ? "sofor" : evrak < 1 ? "evrak" : "hostes";
+    const a = adaylar(w);
+    const sofor = a.filter((p) => p.rol === "sofor").length;
+    const hostes = a.filter((p) => p.rol === "hostes").length;
+    const evrak = a.filter((p) => p.rol === "evrak").length;
+    const rol: PersonelRol = sofor < Math.ceil(n * 0.5) ? "sofor" : hostes < Math.ceil(n * 0.38) ? "hostes" : evrak < 1 ? "evrak" : "hostes";
     w.personel.push(yeniPersonel(w, yeniId("P"), rol));
   }
 }

@@ -11,7 +11,7 @@
   import Logo from "./Logo.svelte";
   import { anons, ayarOku, ayarYaz, saatMetni, ses, sesiAc, type Ayarlar } from "./ses";
   import { SEHIR_KARTLARI } from "@otobus/data";
-  import { DESENLER, FIRMA_RENKLERI, LOGO_SEKILLERI, SERIT_RENKLERI, firmaBasHarfleri } from "@otobus/sim-core";
+  import { DESENLER, FIRMA_RENKLERI, LOGO_SEKILLERI, SERIT_RENKLERI, firmaBasHarfleri, IK_VARSAYILAN } from "@otobus/sim-core";
   import { kaydet, sil, yukle } from "./save";
   import { SURUM } from "./surum";
 
@@ -42,7 +42,7 @@
     mesaj = "Otobüs seçildi, kalkış şehri otobüsün bulunduğu yer. Şimdi haritada varış şehrine dokun.";
     mesajTuru = "bilgi";
   }
-  let altPersonel: "calisan" | "ilan" = $state("calisan");
+  let altPersonel: "calisan" | "ilan" | "ik" = $state("calisan");
   let altSeferler: "aktif" | "gecmis" = $state("aktif");
   let ikram: IkramId = $state("su");
   let donusTuru: "tek" | "donus" | "hat" = $state("donus");
@@ -228,7 +228,7 @@
 
   function firmamiKur() {
     if (!oda) return;
-    oda.gonder({ tip: "firmaKur", ad: firmaAdi || "Kardeş Turizm", insan: true, ilkSube });
+    oda.gonder({ tip: "firmaKur", ad: firmaAdi || "Kardeş Turizm", insan: true, ilkSube, ik: true });
     teslimSehir = ilkSube;
     mesaj = "Firman kuruluyor…"; mesajTuru = "bilgi";
   }
@@ -350,7 +350,7 @@
 
   function oyunuKur() {
     const w = createWorld(Math.floor(Math.random() * 2 ** 31));
-    const r = applyCommand(w, { tip: "firmaKur", ad: firmaAdi || "Benim Turizm", insan: true, ilkSube });
+    const r = applyCommand(w, { tip: "firmaKur", ad: firmaAdi || "Benim Turizm", insan: true, ilkSube, ik: true });
     if (!r.ok) { mesaj = r.hata; return; }
     botlariKur(w, botSayisi, botZorluk);
     world = w;
@@ -914,8 +914,22 @@
       {/if}
 
     {:else if sekme === "personel"}
-      {@render alt([["calisan", `Çalışanlar (${personelim.length})`], ["ilan", `İş ilanı (${ilan.length})`]], altPersonel, (v) => (altPersonel = v))}
-      {#if altPersonel === "calisan"}
+      {@render alt([["calisan", `Çalışanlar (${personelim.length})`], ["ilan", `İş ilanı (${ilan.length})`], ["ik", `🤖 Otomatik İK ${ben?.ik?.acik ? "açık" : "kapalı"}`]], altPersonel, (v) => (altPersonel = v))}
+      {#if altPersonel === "ik"}
+        {@const ik = ben?.ik ?? IK_VARSAYILAN}
+        <p class="ipucu">Otomatik İK açıkken şoförü ya da hostesi olmayan her otobüse, saatte bir kontrol edilerek ilandaki en tecrübeli uygun aday alınır ve yerleştirilir. Yorgun çalışan dinlenmiş yedekle değişir, zayıf çalışan daha tecrübelisiyle değiştirilir, boşta fazla bekleyen çıkarılır. Kasada en az 3 günlük maaş kalmıyorsa kimse alınmaz. Yaptıkları haber bandına yazılır.</p>
+        <div class="kart">
+          <label class="secim"><input type="checkbox" aria-label="Otomatik İK" checked={ik.acik} onchange={(e) => komut({ tip: "ikAyar", firmaId: benimId, ayar: { acik: e.currentTarget.checked } })} /> <span><strong>Otomatik İK</strong><br /><small>Boş otobüslere personel al ve yerleştir</small></span></label>
+          <label class="secim"><input type="checkbox" aria-label="Hostes de alınsın" checked={ik.hostes} onchange={(e) => komut({ tip: "ikAyar", firmaId: benimId, ayar: { hostes: e.currentTarget.checked } })} /> <span>Hostes de alınsın<br /><small>Hostessiz otobüste ikram verilemez</small></span></label>
+          <label class="secim"><input type="checkbox" aria-label="Yedek ve dinlenme" checked={ik.yedek} onchange={(e) => komut({ tip: "ikAyar", firmaId: benimId, ayar: { yedek: e.currentTarget.checked } })} /> <span>Yedek tut, yorgunu dinlendir<br /><small>Her rolde 1 yedek; morali düşen yedekle değişir</small></span></label>
+          <label class="secim"><input type="checkbox" aria-label="Zayıfı değiştir" checked={ik.iyilestir} onchange={(e) => komut({ tip: "ikAyar", firmaId: benimId, ayar: { iyilestir: e.currentTarget.checked } })} /> <span>Zayıf çalışanı değiştir<br /><small>Günde bir, ilanda en az 2 yıldız daha iyisi varsa (en çok 3 kişi)</small></span></label>
+          <label>En az tecrübe
+            <select aria-label="En az yıldız" value={String(ik.minYildiz)} onchange={(e) => komut({ tip: "ikAyar", firmaId: benimId, ayar: { minYildiz: Number(e.currentTarget.value) } })}>
+              {#each [1, 2, 3, 4, 5] as y}<option value={String(y)}>{"★".repeat(y)} ({tl(balance.personel.maas.sofor[y]!)} şoför maaşı)</option>{/each}
+            </select>
+          </label>
+        </div>
+      {:else if altPersonel === "calisan"}
       <p>{personelim.length} çalışan · günlük maaş toplamı {tl(personelim.reduce((s, p) => s + p.maas, 0))} (her gün 00:00'da ödenir)</p>
       {@const bostaSay = personelim.filter((p) => p.rol !== "evrak" && !p.otobusId && !p.bekledigiOtobusId).length}
       <div class="filtre" role="group" aria-label="Çalışan durumu">
@@ -941,7 +955,7 @@
           </div>
         </div>
       {:else}<p>Bu grupta çalışan yok.</p>{/each}
-      {:else}
+      {:else if altPersonel === "ilan"}
       <p class="ipucu">Tecrübeli şoför ve hostes yolcu memnuniyetini artırır ama maaşı yüksektir. Evrak memuru yurt dışı seferlerinde sınırdaki kimlik kontrolünü senin yerine yapar. İşe aldığın adayın yerine her oyun saatinde (gerçekte 1 dakika) yenisi gelir; her gün adayların yarısı başka iş bulur.</p>
       {#each ilan as p (p.id)}
         <div class="kart satir">

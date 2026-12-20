@@ -183,7 +183,7 @@ export class Oda {
   /** Yeni oda kurar; kurucu bu telefondur. */
   static async kur(depo: OdaDepo, k: OdaKurulumu, saat: () => number = Date.now): Promise<Oda | string> {
     const w = createWorld(k.tohum);
-    const r = applyCommand(w, { tip: "firmaKur", ad: k.firmaAdi, insan: true, ilkSube: k.ilkSube, sahip: k.oid });
+    const r = applyCommand(w, { tip: "firmaKur", ad: k.firmaAdi, insan: true, ilkSube: k.ilkSube, sahip: k.oid, ik: true });
     if (!r.ok) return r.hata;
     botlariKur(w, k.botSayisi, k.zorluk);
     const veri = JSON.stringify(w);

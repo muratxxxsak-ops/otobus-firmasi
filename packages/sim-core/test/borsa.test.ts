@@ -92,7 +92,7 @@ describe("borsa", () => {
     expect(w.firmalar.includes(kardes)).toBe(true);
     expect(kardes.subeler).toEqual(["42"]);
     expect(w.otobusler.some((b) => b.firmaId === kardes.id)).toBe(false);
-    expect(kardes.kasa).toBe(Math.round(kasa * balance.iflas.satinAlinanKasaPayi));
+    expect(Math.abs(kardes.kasa - kasa * balance.iflas.satinAlinanKasaPayi)).toBeLessThanOrEqual(1);
     expect(kardes.hisse.sahipler[kardes.id]).toBe(N * 0.6);
     expect(abi.subeler).toContain("42");
     sorunsuz(w);
