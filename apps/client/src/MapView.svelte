@@ -433,10 +433,11 @@
 
 <div class="kap">
   <div class="harita" bind:this={kap}></div>
+  <!-- Küçük haritada dikey sütun taşmasın diye 3D düğmesi yanda ayrı durur -->
+  <div class="kontrol dag-dugme"><button aria-label="3D dağlar" class:acik={dag} onclick={dagDegistir}>⛰️</button></div>
   <div class="kontrol">
     <button aria-label="Yakınlaştır" onclick={() => harita?.zoomIn()}>+</button>
     <button aria-label="Uzaklaştır" onclick={() => harita?.zoomOut()}>−</button>
-    <button aria-label="3D dağlar" class:acik={dag} onclick={dagDegistir}>⛰️</button>
     <button aria-label="Türkiye'ye dön" onclick={() => { onTakipBitti?.(); harita?.fitBounds(TURKIYE, { padding: 10 }); }}>⌂</button>
   </div>
   {#if yakinSehir && onOtogar && !takip}
@@ -452,6 +453,7 @@
   .harita { position: absolute; inset: 0; background: #dfe7ef; }
   .kontrol { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
   .otogar-dugme { position: absolute; left: 8px; bottom: 30px; z-index: 2; background: #111827; color: #fbbf24; border: 1px solid #fbbf24; padding: 6px 10px; font-weight: 700; }
+  .kontrol.dag-dugme { right: 60px; }
   .kontrol button.acik { background: #16a34a; border-color: #16a34a; }
   .kontrol button { width: 46px; height: 46px; padding: 0; font-size: 26px; font-weight: 700; background: #f59e0b; color: #111827; border-color: #f59e0b; }
 </style>

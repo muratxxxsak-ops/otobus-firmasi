@@ -9,6 +9,7 @@
   import MapView from "./MapView.svelte";
   import OtogarSahnesi from "./OtogarSahnesi.svelte";
   import Logo from "./Logo.svelte";
+  import Grafik from "./Grafik.svelte";
   import { anons, ayarOku, ayarYaz, saatMetni, ses, sesiAc, type Ayarlar } from "./ses";
   import { SEHIR_KARTLARI } from "@otobus/data";
   import { DESENLER, FIRMA_RENKLERI, LOGO_SEKILLERI, SERIT_RENKLERI, firmaBasHarfleri, IK_VARSAYILAN, OTO_KARAR_ADLARI, OTO_KARAR_SECENEKLERI, type OtoKararTuru } from "@otobus/sim-core";
@@ -85,6 +86,57 @@
   let teklifFiyat = $state(100_000);
   const tekliflerim = $derived.by(() => { surum; return (world?.teklifler ?? []).filter((t) => t.alici === benimId).map((t) => ({ ...t })); });
   const gonderdigim = $derived.by(() => { surum; return (world?.teklifler ?? []).filter((t) => t.gonderen === benimId).map((t) => ({ ...t })); });
+  // ------------------------------------------------------------ grafikler (ECharts)
+  const ARTI = "#22c55e", EKSI = "#ef4444", YAZI = "#94a3b8", IZGARA = "#1e293b";
+  const kisaTl = (n: number) => {
+    const a = Math.abs(n);
+    const t = a >= 1e6 ? `${(a / 1e6).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} mn` : a >= 1e3 ? `${(a / 1e3).toLocaleString("tr-TR", { maximumFractionDigits: 0 })} bin` : `${Math.round(a)}`;
+    return (n < 0 ? "-" : "") + t + " ₺";
+  };
+  const ipucuStil = { backgroundColor: "#0b1222", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 14 }, confine: true };
+  function cubukSecenek(adlar: string[], degerler: number[], yatay: boolean) {
+    const deger = { type: "value", axisLabel: { color: YAZI, formatter: kisaTl, fontSize: 11 }, splitLine: { lineStyle: { color: IZGARA } } };
+    const kat = { type: "category", data: adlar, axisLabel: { color: YAZI, fontSize: 11, interval: 0 }, axisLine: { lineStyle: { color: "#334155" } }, axisTick: { show: false } };
+    return {
+      animationDuration: 400,
+      grid: { left: yatay ? 8 : 8, right: 16, top: 12, bottom: 8, containLabel: true },
+      tooltip: { ...ipucuStil, trigger: "axis", axisPointer: { type: "shadow" }, valueFormatter: (v: number) => tl(v) },
+      xAxis: yatay ? deger : kat,
+      yAxis: yatay ? { ...kat, inverse: true } : deger,
+      series: [{
+        type: "bar", barMaxWidth: 28,
+        data: degerler.map((v) => ({ value: Math.round(v), itemStyle: { color: v >= 0 ? ARTI : EKSI, borderRadius: yatay ? (v >= 0 ? [0, 4, 4, 0] : [4, 0, 0, 4]) : (v >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4]) } })),
+      }],
+    };
+  }
+  /** Son günlerin net kârı (eski solda), en sağda bugün şimdiye kadar. */
+  const karGrafigi = $derived.by(() => {
+    surum;
+    if (!ben) return null;
+    const eski = [...ben.netGecmis].reverse();
+    const adlar = eski.map((_, i) => { const geri = eski.length - i; return geri === 1 ? "Dün" : `${geri} gün önce`; });
+    return cubukSecenek([...adlar, "Bugün"], [...eski, ben.gunluk.net], false);
+  });
+  /** Açılıştan bu yana gelir ve gider kalemleri, büyükten küçüğe. */
+  const kalemGrafigi = $derived.by(() => {
+    surum;
+    const k = Object.entries(ben?.ledger.toplam ?? {}).filter(([, v]) => Math.abs(v ?? 0) >= 1).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0));
+    if (!k.length) return null;
+    return { s: cubukSecenek(k.map(([a]) => KATEGORI[a] ?? a), k.map(([, v]) => v ?? 0), true), boy: 40 + k.length * 30 };
+  });
+  function hisseSecenek(g: number[]) {
+    const n = g.length;
+    return {
+      animationDuration: 300,
+      grid: { left: 8, right: 16, top: 12, bottom: 8, containLabel: true },
+      tooltip: { ...ipucuStil, trigger: "axis", valueFormatter: (v: number) => `${v.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺` },
+      xAxis: { type: "category", boundaryGap: false, data: g.map((_, i) => (i === n - 1 ? "Şimdi" : `${n - 1 - i} sa önce`)), axisLabel: { color: YAZI, fontSize: 11 }, axisLine: { lineStyle: { color: "#334155" } }, axisTick: { show: false } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: YAZI, fontSize: 11 }, splitLine: { lineStyle: { color: IZGARA } } },
+      series: [{ type: "line", data: g.map((v) => Math.round(v * 100) / 100), showSymbol: false, symbolSize: 8, lineStyle: { width: 2, color: "#f59e0b" }, itemStyle: { color: "#f59e0b" },
+        areaStyle: { color: { type: "linear", x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: "rgba(245,158,11,0.25)" }, { offset: 1, color: "rgba(245,158,11,0)" }] } } }],
+    };
+  }
+
   const borsaListesi = $derived.by(() => {
     surum;
     const w = world;
@@ -1150,7 +1202,18 @@
           </div>
         {/if}
       </div>
-      {#each Object.entries(ben?.ledger.toplam ?? {}) as [k, v]}<div class="satir"><span>{KATEGORI[k] ?? k}</span><span>{tl(v ?? 0)}</span></div>{/each}
+      {#if karGrafigi}
+        <h3>Günlük net kâr</h3>
+        <Grafik secenek={karGrafigi} yukseklik={170} etiket="Son günlerin ve bugünün net kârı" />
+        <p class="ipucu">Otobüs, şube ve eklenti alımları hariç. Yeşil kâr, kırmızı zarar.</p>
+      {/if}
+      {#if kalemGrafigi}
+        <h3>Gelir ve giderler</h3>
+        <Grafik secenek={kalemGrafigi.s} yukseklik={kalemGrafigi.boy} etiket="Kategoriye göre toplam gelir ve giderler" />
+      {/if}
+      <details class="tablo"><summary>Rakamlarla göster</summary>
+        {#each Object.entries(ben?.ledger.toplam ?? {}) as [k, v]}<div class="satir"><span>{KATEGORI[k] ?? k}</span><span>{tl(v ?? 0)}</span></div>{/each}
+      </details>
       <p>Taşınan yolcu: {ben?.tasinanYolcu}</p>
       <label>Sigorta
         <select value={ben?.sigorta} onchange={(e) => komut({ tip: "sigortaSec", firmaId: benimId, sigorta: (e.currentTarget as HTMLSelectElement).value as "zorunlu" | "kasko" })}>
@@ -1178,6 +1241,7 @@
             <span class="ipucu">{h.benimki ? `Sende ${adet(h.benimki)} (${yuzde(h.benimki)}) · ` : ""}kurucu {yuzde(h.kurucu)} · piyasada {yuzde(h.piyasa)}</span>
           </button>
           {#if acikHisse === h.id}
+            {#if h.gecmis.length > 1}<Grafik secenek={hisseSecenek(h.gecmis)} yukseklik={170} etiket={`${h.ad} hisse fiyatı, saatlik`} />{/if}
             <div class="satir">
               {#each [1_000, 10_000, 50_000, 100_000] as n}<button class:aktif={hisseAdet === n} onclick={() => (hisseAdet = n)}>{adet(n)}</button>{/each}
             </div>
@@ -1351,6 +1415,7 @@
   .hizlar button.istek { outline: 2px dashed #f59e0b; }
   .hisse-ust { display: flex; justify-content: space-between; gap: 8px; width: 100%; }
   .grafik { width: 100%; height: 30px; }
+  details.tablo summary { color: #94a3b8; padding: 8px 0; cursor: pointer; }
   .grafik polyline { fill: none; stroke: #f59e0b; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
   b.artı { color: #86efac; }
   b.eksi { color: #fca5a5; }
