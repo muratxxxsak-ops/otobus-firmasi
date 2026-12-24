@@ -620,6 +620,8 @@ test("otogarda otobüs yoldan gelip perona yanaşır, yolcular biner, geri manev
   await page.waitForFunction(() => (window as any).__haritaHazir === true, null, { timeout: 30_000 });
   const konya = await page.evaluate(() => { const w = JSON.parse(localStorage.getItem("otobus-firmasi-kayit-v1")!); return [w.sehirler["42"].lon, w.sehirler["42"].lat]; });
   await page.evaluate((c) => (window as any).__harita.jumpTo({ center: c, zoom: 16.5 }), konya);
+  // Hareket mantığı 2D'de denenir (test tarayıcısında 3D çizim yavaş, zamanlama kayar); 3D ayrı testte
+  await page.evaluate(() => localStorage.setItem("otobus-otogar-3d", "0"));
   await page.getByRole("button", { name: /Konya otogarı/ }).click();
   const sahne = page.getByRole("dialog", { name: "Konya otogarı" });
   await expect(sahne).toContainText("U biçimli");
@@ -796,5 +798,37 @@ test("localStorage dolu olsa da kayıt IndexedDB'ye yazılır, yenileyince geri 
   await page.waitForTimeout(500);
   await page.reload();
   await expect(page.locator("header")).toContainText("Yedek Turizm");
+  expect(hatalar).toEqual([]);
+});
+
+test("otogar 3D çizilir: Konya, otobüsler ve yolcular; 2D'ye geçilir", async ({ page }) => {
+  const hatalar: string[] = [];
+  page.on("pageerror", (e) => hatalar.push(e.message));
+  await page.goto("/");
+  await page.getByPlaceholder("Örnek: Kardeşler Turizm").fill("Üç Boyut Turizm");
+  await page.locator("select").first().selectOption("42");
+  await page.getByLabel("Rakip firma sayısı").selectOption("5");
+  await page.getByRole("button", { name: "Oyuna başla" }).click();
+  await page.waitForFunction(() => (window as any).__haritaHazir === true, null, { timeout: 30_000 });
+  const konya = await page.evaluate(() => { const w = JSON.parse(localStorage.getItem("otobus-firmasi-kayit-v1")!); return [w.sehirler["42"].lon, w.sehirler["42"].lat]; });
+  await page.evaluate((c) => (window as any).__harita.jumpTo({ center: c, zoom: 16.5 }), konya);
+  await page.getByRole("button", { name: /Konya otogarı/ }).click();
+  const sahne = page.getByRole("dialog", { name: "Konya otogarı" });
+  await expect(sahne.getByRole("button", { name: "2D görünüme geç" })).toBeVisible();
+  await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>(".hizlar button")].find((b) => b.textContent === "4x")!.click());
+  await page.waitForTimeout(6000);
+  await sahne.screenshot({ path: "e2e/sonuc-otogar-3d-gece.png" });
+  await page.evaluate(() => (window as any).__otogar.saat3d(11 * 60));
+  await page.waitForTimeout(800);
+  await sahne.screenshot({ path: "e2e/sonuc-otogar-3d.png" });
+  // Yakınlaş ve çevir
+  const tuval = sahne.getByLabel("Otogar 3D");
+  await tuval.dblclick();
+  await page.waitForTimeout(1500);
+  await sahne.screenshot({ path: "e2e/sonuc-otogar-3d-yakin.png" });
+  await sahne.getByRole("button", { name: "2D görünüme geç" }).click();
+  await expect(sahne.getByRole("button", { name: "3D görünüme geç" })).toBeVisible();
+  await expect(sahne.getByLabel("Otogar peronları")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("otobus-otogar-3d"))).toBe("0");
   expect(hatalar).toEqual([]);
 });

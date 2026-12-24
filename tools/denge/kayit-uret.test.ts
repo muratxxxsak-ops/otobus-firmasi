@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { applyCommand, botlariKur, createWorld, step } from "../../packages/sim-core/src/index.js";
 it("kayıt üret", () => {
   const w = createWorld(11);
-  const r = applyCommand(w, { tip: "firmaKur", ad: "Test Turizm", insan: true, ilkSube: "34" });
+  const r = applyCommand(w, { tip: "firmaKur", ad: "Test Turizm", insan: true, ilkSube: process.env.SUBE ?? "34" });
   if (!r.ok) throw new Error(r.hata);
   const f = w.firmalar.find((x) => x.id === r.id)!;
   f.bot = { zorluk: "usta", sonKarar: 0 };

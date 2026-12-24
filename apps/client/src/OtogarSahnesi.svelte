@@ -21,6 +21,22 @@
 
   let kap: HTMLDivElement;
   let tuval: HTMLCanvasElement;
+  let tuval3d: HTMLCanvasElement;
+  // 3D görünüm (Three.js): destekleniyorsa varsayılan, düğmeyle 2D'ye geçilir
+  type R3 = import("./otogar3d").Otogar3D;
+  let r3d: R3 | null = null;
+  let mod3d = $state(localStorage.getItem("otobus-otogar-3d") !== "0");
+  let yukleniyor3d = $state(false);
+  $effect(() => {
+    if (!mod3d || r3d || !tuval3d) return;
+    yukleniyor3d = true;
+    import("./otogar3d").then((m) => {
+      if (!m.webglVar()) { mod3d = false; return; }
+      r3d = new m.Otogar3D(tuval3d, plan, sehir.ad.toLocaleUpperCase("tr") + " OTOGARI");
+    }).catch(() => (mod3d = false)).finally(() => (yukleniyor3d = false));
+  });
+  $effect(() => () => { r3d?.birak(); r3d = null; });
+  function modDegis() { mod3d = !mod3d; localStorage.setItem("otobus-otogar-3d", mod3d ? "1" : "0"); }
   const ayar = ayarOku();
   const anim = ayar.animasyon !== "kapali";
 
@@ -151,6 +167,7 @@
     g.m = y.boy;
     if (g.faz === "geliyor") {
       g.faz = "park"; g.v = 0; g.frenTut = 1.2;
+      gorulenFazlar.add("park");
       ses.fren();
       if (g.gitti) cikisBaslat(g);
     } else if (g.faz === "geri") {
@@ -219,6 +236,7 @@
   // Yoldaki arabalar ve binanın önünde dolaşan yayalar
   interface Araba { x: number; yon: 1 | -1; hiz: number; renk: string; taksi: boolean }
   let arabalar: Araba[] = [];
+  const arabalar_ = { map: <T,>(f: (a: Araba) => T) => arabalar.map(f) };
   let yayalar: Kisi[] = [];
   let sonAraba = 0;
   function ortamAdimi(dt: number, simdi: number) {
@@ -254,11 +272,15 @@
     kx = zum === 1 ? 0 : lim(kx, W); ky = zum === 1 ? 0 : lim(ky, H);
   }
   function pDown(e: PointerEvent) {
-    tuval.setPointerCapture(e.pointerId);
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     parmaklar.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (parmaklar.size === 1) {
       const simdi = performance.now();
-      if (simdi - sonDokunus < 300) { zum = zum > 1 ? 1 : 2.5; kx = 0; ky = 0; sonDokunus = 0; }
+      if (simdi - sonDokunus < 300) {
+        if (mod3d && r3d) { const yakin = r3d.uzak > 300; r3d.uzak = yakin ? 220 : r3d.sigdir(); if (!yakin) r3d.hedef.set(plan.W / 2, 0, plan.H / 2); }
+        else { zum = zum > 1 ? 1 : 2.5; kx = 0; ky = 0; }
+        sonDokunus = 0;
+      }
       else sonDokunus = simdi;
     }
   }
@@ -266,6 +288,21 @@
     const once = parmaklar.get(e.pointerId);
     if (!once) return;
     const simdi = { x: e.clientX, y: e.clientY };
+    if (mod3d && r3d) {
+      if (parmaklar.size === 1) r3d.kaydir(simdi.x - once.x, simdi.y - once.y);
+      else if (parmaklar.size === 2) {
+        const diger = [...parmaklar.entries()].find(([id]) => id !== e.pointerId)![1];
+        const d0 = Math.hypot(once.x - diger.x, once.y - diger.y), d1 = Math.hypot(simdi.x - diger.x, simdi.y - diger.y);
+        if (d0 > 10) r3d.uzak *= d0 / d1;
+        // İki parmakla çevirince döner, ikisini birlikte yukarı-aşağı kaydırınca eğim değişir
+        const a0 = Math.atan2(once.y - diger.y, once.x - diger.x), a1 = Math.atan2(simdi.y - diger.y, simdi.x - diger.x);
+        let da = a1 - a0; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
+        r3d.yon -= da;
+        r3d.egim += (simdi.y - once.y) * 0.002;
+      }
+      parmaklar.set(e.pointerId, simdi);
+      return;
+    }
     if (parmaklar.size === 1) { kx += simdi.x - once.x; ky += simdi.y - once.y; }
     else if (parmaklar.size === 2) {
       const diger = [...parmaklar.entries()].find(([id]) => id !== e.pointerId)![1];
@@ -276,7 +313,7 @@
     sinirla();
   }
   function pUp(e: PointerEvent) { parmaklar.delete(e.pointerId); }
-  function teker(e: WheelEvent) { e.preventDefault(); const o = Math.exp(-e.deltaY / 400); zum *= o; kx *= o; ky *= o; sinirla(); }
+  function teker(e: WheelEvent) { e.preventDefault(); if (mod3d && r3d) { r3d.uzak *= Math.exp(e.deltaY / 400); return; } const o = Math.exp(-e.deltaY / 400); zum *= o; kx *= o; ky *= o; sinirla(); }
 
   // ------------------------------------------------------------ çizim
   function kutu(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
@@ -371,6 +408,26 @@
     c.restore();
   }
 
+  function kare3d(): import("./otogar3d").Kare {
+    const otobusler: import("./otogar3d").Otobus3D[] = [];
+    const kisiler: import("./otogar3d").Kisi3D[] = [];
+    const kisi = (k: Kisi, yuruyor: boolean) => kisiler.push({ x: k.x, y: k.y, aci: k.aci, renk: k.renk, yuruyor, adim: k.adim });
+    for (const g of gorseller.values()) {
+      for (const k of g.bekleyen) kisi(k, false);
+      for (const k of g.hareketli) kisi(k, true);
+      const f = firma(g.o.firmaId);
+      if (!f) continue;
+      let x: number, y: number, aci: number;
+      if (g.faz === "park" || !g.yol) { const pk = parkYeri(g.pr); x = pk.merkez.x; y = pk.merkez.y; aci = pk.aci; }
+      else ({ x, y, aci } = yolNoktasi(g.yol, g.m));
+      const bagaj = g.faz === "park" && ((g.o.hal === "kalkacak" && g.o.dk > 6) || (g.o.hal === "geldi" && g.o.dk < 10));
+      otobusler.push({ id: g.o.seferId, x, y, aci, renk: f.kimlik.renk, serit: f.kimlik.serit, harf: firmaBasHarfleri(f), benim: f.id === firmaId, fren: g.frenTut > 0 || (g.faz === "geliyor" && g.v < 25), geri: g.faz === "geri", bagaj });
+    }
+    for (const k of yayalar) kisi(k, true);
+    const arabalar = arabalar_.map((a) => ({ x: a.x, y: plan.yol.y + (a.yon === 1 ? 8 : -8), aci: a.yon === 1 ? 0 : Math.PI, renk: a.taksi ? "#facc15" : a.renk }));
+    return { otobusler, kisiler, arabalar, saat: world.dakika % 1440 };
+  }
+
   let sonZaman = 0;
   function ciz(zaman: number) {
     if (!tuval || !kap) return;
@@ -386,6 +443,7 @@
       }
       ortamAdimi(dt, simdi);
     }
+    if (mod3d && r3d) { r3d.kare(kare3d()); return; }
     const Wc = kap.clientWidth, Hc = kap.clientHeight;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     if (tuval.width !== Math.round(Wc * dpr) || tuval.height !== Math.round(Hc * dpr)) { tuval.width = Math.round(Wc * dpr); tuval.height = Math.round(Hc * dpr); }
@@ -527,7 +585,7 @@
     id = requestAnimationFrame(dongu);
     const durdur = ortamSesi();
     const korna = setInterval(() => { if (Math.random() < 0.3) ses.korna(); }, 9000);
-    (window as unknown as { __otogar: unknown }).__otogar = { fazlar: () => [...gorulenFazlar], zum: () => zum, plan: () => plan, gorseller: () => [...gorseller.values()].map((g) => ({ seferId: g.o.seferId, faz: g.faz, bekleyen: g.bekleyen.length, hareketli: g.hareketli.length, binen: g.binen, inen: g.inen })) };
+    (window as unknown as { __otogar: unknown }).__otogar = { saat3d: (dk: number | null) => { if (r3d) r3d.saatZorla = dk; }, fazlar: () => [...gorulenFazlar], zum: () => zum, plan: () => plan, gorseller: () => [...gorseller.values()].map((g) => ({ seferId: g.o.seferId, faz: g.faz, bekleyen: g.bekleyen.length, hareketli: g.hareketli.length, binen: g.binen, inen: g.inen })) };
     return () => { cancelAnimationFrame(id); durdur(); clearInterval(korna); speechSynthesis?.cancel?.(); };
   });
 </script>
@@ -539,8 +597,10 @@
     <button aria-label="Otogarı kapat" onclick={onKapat}>✕</button>
   </div>
   <div class="tuval" bind:this={kap}>
-    <canvas bind:this={tuval} aria-label="Otogar peronları" onpointerdown={pDown} onpointermove={pMove} onpointerup={pUp} onpointercancel={pUp} onwheel={teker}></canvas>
-    <div class="ipucu">İki parmakla yakınlaştır · çift dokun</div>
+    <canvas bind:this={tuval} class:gizli={mod3d && !!r3d} aria-label="Otogar peronları" onpointerdown={pDown} onpointermove={pMove} onpointerup={pUp} onpointercancel={pUp} onwheel={teker}></canvas>
+    <canvas bind:this={tuval3d} class:gizli={!mod3d} aria-label="Otogar 3D" onpointerdown={pDown} onpointermove={pMove} onpointerup={pUp} onpointercancel={pUp} onwheel={teker}></canvas>
+    <button class="mod" aria-label={mod3d ? "2D görünüme geç" : "3D görünüme geç"} onclick={modDegis}>{mod3d ? "2D" : "3D"}{yukleniyor3d ? "…" : ""}</button>
+    <div class="ipucu">{mod3d ? "Kaydır · iki parmakla yakınlaştır, çevir, eğ · çift dokun" : "İki parmakla yakınlaştır · çift dokun"}</div>
   </div>
   <div class="tablo" aria-label="Kalkış tablosu">
     <div class="baslik">KALKIŞLAR</div>
@@ -565,6 +625,8 @@
   .ust button { width: 36px; height: 36px; padding: 0; font-size: 18px; }
   .tuval { flex: 1; position: relative; min-height: 0; overflow: hidden; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  canvas.gizli { visibility: hidden; }
+  .mod { position: absolute; left: 6px; top: 6px; width: 44px; height: 36px; padding: 0; font-weight: 800; z-index: 2; }
   .ipucu { position: absolute; right: 6px; bottom: 4px; font-size: 10px; color: #fff; opacity: .55; pointer-events: none; }
   .tablo { background: #0b0b0b; color: #fbbf24; font-family: ui-monospace, monospace; font-size: 12px; padding: 4px 8px; max-height: 28%; overflow-y: auto; }
   .baslik { color: #f9fafb; font-weight: 700; letter-spacing: 2px; }
