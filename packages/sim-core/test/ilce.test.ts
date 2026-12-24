@@ -12,7 +12,7 @@ describe("ilçe durakları", () => {
     (eski as { surum: number }).surum = 9;
     const sayi = Object.keys(eski.sehirler).length;
     const yeni = kayitGoc(eski);
-    expect(yeni.surum).toBe(13);
+    expect(yeni.surum).toBe(14);
     expect(Object.keys(yeni.sehirler).length).toBeGreaterThan(sayi + 170);
     expect(yeni.sehirler["7-alanya"]?.il).toBe("7");
     expect(yeni.sehirler["ERB"]?.sinirKapisi).toBe("Habur");

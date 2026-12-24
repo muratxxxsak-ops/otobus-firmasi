@@ -35,7 +35,7 @@ export const OTOGARLAR_CSV = `id,lat,lon,ad,kaynak
 33,36.85393,34.58927,Mersin Otogarı,1
 34,41.04022,28.89442,Esenler İstanbul Otogar,1
 35,38.43109,27.21420,İzmir Şehirlerarası Otobüs Terminali,1
-36,40.61036,43.09685,Kars İlçe Otogarı,1
+36,40.56889,43.09956,Kars Şehirlerarası Otobüs Terminali,1
 37,41.41919,33.79229,Kastamonu Otobüs Terminali,1
 38,38.74908,35.40318,Kayseri Terminalı,1
 39,41.73117,27.22444,Kırklareli Otobüs Terminali,1
@@ -56,7 +56,7 @@ export const OTOGARLAR_CSV = `id,lat,lon,ad,kaynak
 54,40.72978,30.38020,Sakarya Büyükşehir Terminali,1
 55,41.28723,36.28969,Samsun Otogar,1
 56,37.92215,41.91554,Siirt Otogarı,1
-57,42.02483,35.14185,Sinop Şehiriçi Otogarı,1
+57,42.00735,35.08602,Sinop Şehirlerarası Otobüs Terminali,1
 58,39.73357,37.01654,Sivas Otogarı,1
 59,41.00084,27.50922,Süleymanpaşa Şehirlerarası Otobüs Terminali,1
 60,40.32851,36.55939,Tokat Otogarı,1
@@ -71,7 +71,7 @@ export const OTOGARLAR_CSV = `id,lat,lon,ad,kaynak
 69,40.26285,40.20671,Otogar Bayburt,1
 70,37.18363,33.19365,Karaman Otogar,1
 71,39.85636,33.48442,Kırıkkale Şehirler Arası Otobüs Terminali,1
-72,37.90440,41.11532,Batman İlçe Otogarı,1
+72,37.90674,41.11105,Batman Otogarı,1
 73,37.50178,42.41744,Şırnak Şehirlerarası Otobüs Terminali,1
 74,41.57496,32.32613,Yeni Terminal,1
 75,41.09921,42.70918,Ardahan otogari,1

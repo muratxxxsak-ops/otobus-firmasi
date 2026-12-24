@@ -348,7 +348,7 @@ export interface CityEvent {
 }
 
 export interface World {
-  surum: 13;
+  surum: 14;
   tohum: number;
   rng: RngState;
   dakika: number;

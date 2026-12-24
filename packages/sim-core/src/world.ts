@@ -57,7 +57,7 @@ export function createWorld(tohum: number, sehirler: City[] = loadAllCities()): 
 }
 
 /** Eski sürüm kayıtlarını yeni sürüme taşır (eksik alanlar varsayılanla doldurulur). */
-export const KAYIT_SURUMU = 13;
+export const KAYIT_SURUMU = 14;
 
 export function kayitGoc(w: World): World {
   const v = w as unknown as { surum: number };
@@ -112,7 +112,8 @@ export function kayitGoc(w: World): World {
   // v12: molalar oyuncu firmalarında kendiliğinden verilir (her seferde kart açmasın)
   if (v.surum < 12) for (const f of w.firmalar) if (f.insan) f.otoKarar ??= { mola: "ver" };
   // v13: düzeltilen otogar konumları ve adları (ör. Konya yeni terminal) eski kayda da geçer
-  if (v.surum < 13) for (const c of loadAllCities()) { const e = w.sehirler[c.id]; if (e) { e.lat = c.lat; e.lon = c.lon; e.otogarAdi = c.otogarAdi; } }
+  // v13: Konya; v14: Kars, Batman, Sinop otogarları gerçek şehirlerarası terminale taşındı
+  if (v.surum < 14) for (const c of loadAllCities()) { const e = w.sehirler[c.id]; if (e) { e.lat = c.lat; e.lon = c.lon; e.otogarAdi = c.otogarAdi; } }
   // v8: firma kimliği
   w.firmalar.forEach((f, i) => { f.kimlik ??= varsayilanKimlik(w, i); });
   for (const f of w.firmalar) if (!f.hisse.fiyat) { f.hisse.fiyat = hisseFiyatiHesapla(w, f); f.hisse.gecmis = [f.hisse.fiyat]; }
