@@ -98,6 +98,35 @@ export function ortamSesi(): () => void {
 }
 
 /** Türkçe sesli anons. Firma adı oyuncunun yazdığı ad olduğu için her zaman sesli okumayla söylenir. */
+// iPhone Safari konuşmayı ancak ilk kez bir dokunuşun içinde başlatılırsa açar; sonradan zamanlayıcıyla yapılan
+// anonslar sessizce yutuluyordu. İlk dokunuşta boş, sessiz bir cümle okutup konuşmayı açarız.
+let konusmaAcik = false;
+function konusmayiAc(): void {
+  if (konusmaAcik || typeof speechSynthesis === "undefined") return;
+  konusmaAcik = true;
+  try {
+    const u = new SpeechSynthesisUtterance(" ");
+    u.volume = 0;
+    u.lang = "tr-TR";
+    speechSynthesis.speak(u);
+    speechSynthesis.getVoices();
+  } catch { /* desteklenmiyor */ }
+}
+if (typeof window !== "undefined") {
+  for (const olay of ["click", "touchend"] as const) window.addEventListener(olay, konusmayiAc, { passive: true });
+  // Sesler bazı tarayıcılarda geç yüklenir
+  if (typeof speechSynthesis !== "undefined") speechSynthesis.addEventListener?.("voiceschanged", () => { turkceSes = null; });
+}
+let turkceSes: SpeechSynthesisVoice | null = null;
+function turkceSesBul(): SpeechSynthesisVoice | undefined {
+  if (turkceSes) return turkceSes;
+  const sesler = speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().replace("_", "-").startsWith("tr"));
+  // iPhone'da "Yelda", Android/Chrome'da Google Türkçe: yerel (cihazda) olanı yeğle
+  turkceSes = sesler.find((v) => v.localService) ?? sesler[0] ?? null;
+  return turkceSes ?? undefined;
+}
+let anonsBasi = 0;
+
 export function anons(metin: string): void {
   if (!ayar.genel || !ayar.anons || typeof speechSynthesis === "undefined") return;
   const ding = () => { ton(784, 0.5, "sine", 0.1); ton(988, 0.5, "sine", 0.1, 0.35); ton(659, 0.7, "sine", 0.1, 0.7); };
@@ -106,9 +135,16 @@ export function anons(metin: string): void {
   u.lang = "tr-TR";
   u.rate = 0.9;
   u.volume = 1;
-  const tr = speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith("tr"));
+  const tr = turkceSesBul();
   if (tr) u.voice = tr;
-  setTimeout(() => speechSynthesis.speak(u), 1300);
+  anonsBasi = Date.now();
+  setTimeout(() => {
+    try {
+      // iOS'ta önceki bir cancel() konuşmayı duraklatılmış bırakabiliyor
+      speechSynthesis.resume();
+      speechSynthesis.speak(u);
+    } catch { /* desteklenmiyor */ }
+  }, 1300);
 }
 
 export function saatMetni(dk: number): string {
@@ -118,5 +154,8 @@ export function saatMetni(dk: number): string {
 
 /** Şu an anons okunuyor mu (o sırada korna çalınmaz). */
 export function anonsSuruyor(): boolean {
-  return typeof speechSynthesis !== "undefined" && (speechSynthesis.speaking || speechSynthesis.pending);
+  if (typeof speechSynthesis === "undefined") return false;
+  // Safari bazen "konuşuyor" durumunda takılı kalır: 30 sn'yi geçen anons bitmiş sayılır
+  if (Date.now() - anonsBasi > 30000) return false;
+  return speechSynthesis.speaking || speechSynthesis.pending;
 }

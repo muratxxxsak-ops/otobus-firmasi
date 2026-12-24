@@ -155,6 +155,20 @@
     }
     // Kalkışa 10 dakika kala istikamet ve peron anonsu; kendi otobüsün için 2 dakika kala son çağrı
     for (const o of durum) {
+      if (o.hal === "geldi") {
+        // Perona yanaşan otobüs (sahne açıkken gelenler; açılışta zaten perondakiler için anons yok)
+        if (ilk || anonsYapildi.has(o.seferId + ":geldi")) continue;
+        anonsYapildi.add(o.seferId + ":geldi");
+        const fg = firma(o.firmaId);
+        const sefer = world.seferler.find((x) => x.id === o.seferId);
+        const nereden = sefer ? world.sehirler[sefer.duraklar[0]!]?.ad : undefined;
+        if (fg && nereden) {
+          const metin = `${fg.ad} firmasının ${nereden} seferi, ${o.peron} numaralı perona yanaşmıştır.`;
+          if (o.firmaId === firmaId) anonsKuyrugu.unshift(metin); else anonsKuyrugu.push(metin);
+          anonsKuyrugu = anonsKuyrugu.slice(0, 3);
+        }
+        continue;
+      }
       if (o.hal !== "kalkacak") continue;
       const f = firma(o.firmaId);
       if (!f) continue;

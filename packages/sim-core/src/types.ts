@@ -51,6 +51,8 @@ export interface Company {
   alislar: Record<string, number>;
   /** Son 3 günün net kârı (yeni başta). */
   netGecmis: number[];
+  /** Günlük ödül sınırına takılıp sonraki günlere kalan görev ödülü (sınır açıldıkça kasaya geçer). */
+  bekleyenOdul?: number;
   /** Banka kredisi borcu. */
   borc: number;
   /** Kasa eksiye düştüğü dakika (1 gün süre tanınır). */

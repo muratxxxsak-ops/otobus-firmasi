@@ -12,7 +12,7 @@
   import Grafik from "./Grafik.svelte";
   import { anons, ayarOku, ayarYaz, saatMetni, ses, sesiAc, type Ayarlar } from "./ses";
   import { SEHIR_KARTLARI } from "@otobus/data";
-  import { DESENLER, FIRMA_RENKLERI, LOGO_SEKILLERI, SERIT_RENKLERI, firmaBasHarfleri, IK_VARSAYILAN, OTO_KARAR_ADLARI, OTO_KARAR_SECENEKLERI, type OtoKararTuru } from "@otobus/sim-core";
+  import { bugunkuOdulHakki, DESENLER, FIRMA_RENKLERI, LOGO_SEKILLERI, SERIT_RENKLERI, firmaBasHarfleri, IK_VARSAYILAN, OTO_KARAR_ADLARI, OTO_KARAR_SECENEKLERI, type OtoKararTuru } from "@otobus/sim-core";
   import { kaydet, kayitDurumu, sil, yedekDinle, yedekler, yedekYukle, yukle, type YedekBilgisi } from "./save";
   import { SURUM } from "./surum";
 
@@ -1276,6 +1276,7 @@
     {:else if sekme === "gorev"}
       {#if ben?.unvan}<p class="unvan">🏆 {ben.unvan}</p>{/if}
       {#if ben?.rozetler.length}<p class="ipucu">Rozetler: {ben.rozetler.join(" · ")}</p>{/if}
+      {#if (ben?.bekleyenOdul ?? 0) > 0}<p class="kart">⏳ Bekleyen ödül: {tl(ben!.bekleyenOdul!)}. Görev ödülleri günde en fazla bilet gelirinin %15'i kadar kasaya geçer; kalanı kaybolmaz, bilet sattıkça ve ertesi günlerde kendiliğinden ödenir.</p>{/if}
       {#each ["gunluk", "hat", "personel", "basarim", "koleksiyon"] as tur}
         {@const liste = gorevlerim.filter((g) => g.tur === tur && g.durum !== "bitti" && !(tur !== "gunluk" && g.durum === "toplandi"))}
         {#if liste.length}
@@ -1286,7 +1287,9 @@
               <div class="cubuk"><div style="width: {Math.min(100, (g.ilerleme / g.hedef) * 100)}%"></div></div>
               <span>{Math.min(g.ilerleme, g.hedef)} / {g.hedef}{g.odul ? ` · ödül ${tl(g.odul)}` : ""}{g.ekOdul ? ` · ${g.ekOdul}` : ""}</span>
               {#if g.durum === "tamam"}
+                {@const hak = ben ? bugunkuOdulHakki(ben) : 0}
                 <button class="primary" onclick={() => komut({ tip: "gorevTopla", firmaId: benimId, gorevId: g.id })}>Ödülü topla 🎉</button>
+                {#if g.odul > hak}<span class="ipucu">Şimdi {tl(hak)} kasaya geçer, kalan {tl(g.odul - hak)} bilet sattıkça ve ertesi gün ödenir.</span>{/if}
               {:else if g.durum === "toplandi"}
                 <span class="ipucu">Toplandı ✓</span>
               {:else if g.tur === "gunluk" && !ben?.gorevDegisti}

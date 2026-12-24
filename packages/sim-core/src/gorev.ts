@@ -119,14 +119,29 @@ export function gorevDegistir(w: World, f: Company, gorevId: string): string | n
   return null;
 }
 
-/** Tamamlanan görevin ödülünü kasaya alır. Günlük üst sınır doluysa reddeder. */
+/** Bugün kasaya geçebilecek görev ödülü (bilet gelirinin %15'i, bugün ya da dün hangisi büyükse). */
+export function bugunkuOdulHakki(f: Company): number {
+  return Math.max(0, Math.floor(G.ustSinir * Math.max(f.gunluk.bilet, f.dun.bilet)) - f.gunluk.odul);
+}
+
+/** Sınıra takılıp bekleyen ödülden, hak açıldıkça kasaya geçirir. */
+export function bekleyenOdulOde(w: World, f: Company): void {
+  const kalan = f.bekleyenOdul ?? 0;
+  if (kalan <= 0) return;
+  const ode = Math.min(kalan, bugunkuOdulHakki(f));
+  if (ode <= 0) return;
+  post(f, w.dakika, "odul", ode, "Bekleyen görev ödülü kasaya geçti");
+  f.bekleyenOdul = kalan - ode;
+}
+
+/** Tamamlanan görevin ödülünü toplar. Rozet, unvan ve yıldız hemen verilir. Para günlük sınır kadar
+ *  hemen kasaya geçer; sınırı aşan kısım kaybolmaz, sonraki günlerde hak açıldıkça kendiliğinden ödenir. */
 export function gorevTopla(w: World, f: Company, gorevId: string): string | null {
   const g = f.gorevler.find((x) => x.id === gorevId);
   if (!g || g.durum !== "tamam") return "Görev tamamlanmadı";
-  const sinir = Math.floor(G.ustSinir * Math.max(f.gunluk.bilet, f.dun.bilet)) - f.gunluk.odul;
-  const odenecek = Math.min(g.odul, Math.max(0, sinir));
-  if (odenecek <= 0 && g.odul > 0) return "Bugünün ödül sınırı doldu (bilet gelirinin %15'i). Yarın topla ya da daha çok bilet sat.";
-  if (odenecek > 0) post(f, w.dakika, "odul", odenecek, `Görev ödülü: ${g.baslik}${odenecek < g.odul ? " (günlük sınıra göre kısıldı)" : ""}`);
+  const odenecek = Math.min(g.odul, bugunkuOdulHakki(f));
+  if (odenecek > 0) post(f, w.dakika, "odul", odenecek, `Görev ödülü: ${g.baslik}`);
+  if (g.odul > odenecek) f.bekleyenOdul = (f.bekleyenOdul ?? 0) + (g.odul - odenecek);
   if (g.ekOdul?.startsWith("Rozet: ")) f.rozetler.push(g.ekOdul.slice(7));
   if (g.ekOdul?.startsWith("Unvan: ")) f.unvan = g.ekOdul.slice(7);
   if (g.tur === "personel" && g.personelId) {
@@ -158,6 +173,8 @@ export function gorevleriGuncelle(w: World, f: Company): void {
 /** Sefer bitince ilgili görevler ilerler. */
 export function seferGorevleri(w: World, f: Company, t: Trip): void {
   if (!f.insan) return;
+  // Bilet geliri arttıkça bugünkü ödül hakkı da artar: bekleyen ödül varsa öde
+  bekleyenOdulOde(w, f);
   f.gunluk.sefer++;
   for (const d of t.duraklar) if (!f.ziyaret.includes(d)) f.ziyaret.push(d);
   const yolcu = t.biletler.filter((x) => !x.gelmeyecek).length;
@@ -202,6 +219,7 @@ export function gorevGunBasi(w: World): void {
     f.gunluk = bosGun();
     f.gorevDegisti = false;
     if (!f.insan) continue;
+    bekleyenOdulOde(w, f);
     gunlukUret(w, f);
     // Hat görevi: yarınki etkinliklerden biri için
     const g = gun(w.dakika);
