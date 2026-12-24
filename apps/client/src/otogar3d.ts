@@ -7,7 +7,7 @@ import type { OtogarPlani, PlanNokta } from "@otobus/sim-core";
 export interface Otobus3D { id: string; x: number; y: number; aci: number; renk: string; serit: string; harf: string; benim: boolean; fren: boolean; geri: boolean; bagaj: boolean }
 export interface Kisi3D { x: number; y: number; aci: number; renk: string; yuruyor: boolean; adim: number }
 export interface Araba3D { x: number; y: number; aci: number; renk: string }
-export interface Kare { otobusler: Otobus3D[]; kisiler: Kisi3D[]; arabalar: Araba3D[]; saat: number }
+export interface Kare { otobusler: Otobus3D[]; kisiler: Kisi3D[]; arabalar: Araba3D[]; saat: number; /** Gişe bariyerlerinin açıklığı 0-1. */ giseler?: number[] }
 
 const BOY = 48, EN = 12, YUK = 14;
 
@@ -52,6 +52,7 @@ export class Otogar3D {
   };
   private renkler = new Map<string, THREE.Material>();
   private cephe = new THREE.MeshPhongMaterial({ color: 0x7fa9c4, shininess: 80, specular: 0xffffff, emissive: 0xfde68a, emissiveIntensity: 0 });
+  private bariyerler: THREE.Group[] = [];
   private lambalar: THREE.MeshBasicMaterial = new THREE.MeshBasicMaterial({ color: 0x475569 });
   /** Test ve tanıtım için saat zorlanabilir (dakika). */
   saatZorla: number | null = null;
@@ -177,6 +178,62 @@ export class Otogar3D {
       const a = new THREE.Mesh(ampul, this.lambalar); a.position.set(x, 30, y0 - 1); s.add(d, a);
     }
     for (let x = 10; x < p.W; x += 46) agac(x, p.yol.y + p.yol.genislik / 2 + 9, 6);
+    // Çiçek tarhları: yeşil yuva + renkli çiçek tanecikleri (tek InstancedMesh)
+    const tarhlar: { x: number; y: number; en: number; boy: number; h: number }[] = [];
+    for (let x = 33; x < p.W; x += 46) tarhlar.push({ x, y: p.yol.y + p.yol.genislik / 2 + 10, en: 9, boy: 4, h: 0 });
+    // Yolun üst kenarında bordürlü kaldırım (gişe ağızlarında açık)
+    {
+      const acik = p.giseler.map((g) => g.x).sort((a, b) => a - b);
+      const kaldirimM = new THREE.MeshLambertMaterial({ color: 0xd6d3cb });
+      let bas = -400;
+      const parca = (x0: number, x1: number) => {
+        if (x1 <= x0) return;
+        s.add(zemin([{ x: x0, y: y0 - 8 }, { x: x1, y: y0 - 8 }, { x: x1, y: y0 }, { x: x0, y: y0 }], 0.6, 1.4, kaldirimM));
+        for (let x = Math.ceil((x0 + 20) / 60) * 60; x < x1 - 16; x += 60) tarhlar.push({ x, y: y0 - 4, en: 7, boy: 2.6, h: 2 });
+      };
+      for (const x of acik) { parca(bas, x - 22); bas = x + 22; }
+      parca(bas, p.W + 400);
+    }
+    // Gişeler: kulübe, çiçeklikler ve kalkan bariyer kolu
+    for (const gs of p.giseler) {
+      const dx = Math.cos(gs.aci), dy = Math.sin(gs.aci), rx = -dy, ry = dx;
+      const kx = gs.x + rx * 17, ky = gs.y + ry * 17;
+      const kulube = new THREE.Group();
+      const govdeK = new THREE.Mesh(new THREE.BoxGeometry(11, 14, 8), new THREE.MeshLambertMaterial({ color: 0xf1f5f9 })); govdeK.position.y = 7;
+      const cam = new THREE.Mesh(new THREE.BoxGeometry(11.2, 5, 8.2), new THREE.MeshPhongMaterial({ color: 0x7dd3fc, shininess: 90 })); cam.position.y = 9;
+      const catiK = new THREE.Mesh(new THREE.BoxGeometry(14, 1.6, 11), new THREE.MeshLambertMaterial({ color: 0x1d4ed8 })); catiK.position.y = 14.8;
+      kulube.add(govdeK, cam, catiK); kulube.traverse((o) => (o.castShadow = true));
+      kulube.position.set(kx, 0, ky); kulube.rotation.y = -gs.aci; s.add(kulube);
+      tarhlar.push({ x: kx + dx * 12, y: ky + dy * 12, en: 5, boy: 3, h: 0.5 }, { x: gs.x - rx * 17, y: gs.y - ry * 17, en: 5, boy: 3, h: 0.5 });
+      // Bariyer: direk ve kırmızı-beyaz kol; kol direğin üstünden döner
+      const px = gs.x + rx * 11, py = gs.y + ry * 11;
+      const direkB = new THREE.Mesh(new THREE.BoxGeometry(2, 7, 2), new THREE.MeshLambertMaterial({ color: 0x334155 })); direkB.position.set(px, 3.5, py); direkB.castShadow = true; s.add(direkB);
+      const pivot = new THREE.Group(); pivot.position.set(px, 6.5, py); pivot.rotation.y = -Math.atan2(-ry, -rx);
+      for (let i = 0; i < 6; i++) {
+        const parcaK = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.9, 0.9), new THREE.MeshLambertMaterial({ color: i % 2 ? 0xf8fafc : 0xef4444 }));
+        parcaK.position.x = 1.8 + i * 3.6; parcaK.castShadow = true; pivot.add(parcaK);
+      }
+      s.add(pivot); this.bariyerler.push(pivot);
+    }
+    {
+      const yuva = new THREE.MeshLambertMaterial({ color: 0x3f6212 });
+      for (const t of tarhlar) {
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1.2, 16), yuva);
+        m.scale.set(t.en, 1, t.boy); m.position.set(t.x, t.h + 0.6, t.y); m.receiveShadow = true; s.add(m);
+      }
+      const cicekG = new THREE.SphereGeometry(0.9, 6, 4);
+      const adet = tarhlar.length * 9;
+      const cicek = new THREE.InstancedMesh(cicekG, new THREE.MeshLambertMaterial({ color: 0xffffff }), adet);
+      const renk = [0xf43f5e, 0xfacc15, 0xf8fafc, 0xa855f7, 0xfb923c].map((c) => new THREE.Color(c));
+      const mt = new THREE.Matrix4();
+      let j = 0;
+      for (const t of tarhlar) for (let i = 0; i < 9; i++) {
+        const a = ((t.x * 7 + i * 13) % 17) / 17, b = ((t.x * 3 + i * 11) % 13) / 13;
+        mt.makeTranslation(t.x + (a - 0.5) * t.en * 1.5, t.h + 1.6, t.y + (b - 0.5) * t.boy * 1.3);
+        cicek.setMatrixAt(j, mt); cicek.setColorAt(j, renk[(((i + Math.round(t.x)) % renk.length) + renk.length) % renk.length]!); j++;
+      }
+      cicek.frustumCulled = false; s.add(cicek);
+    }
     for (const su of p.susler) {
       if (su.tur === "agac") agac(su.x, su.y, su.r);
       else if (su.tur === "havuz") {
@@ -282,6 +339,8 @@ export class Otogar3D {
     this.lambalar.color.set(gun < 0.35 ? 0xfff3c4 : 0x475569);
     const gokRenk = new THREE.Color(0x1e293b).lerp(new THREE.Color(0x9cc3e6), gun);
     (this.sahne.background as THREE.Color).copy(gokRenk); this.sahne.fog!.color.copy(gokRenk);
+    // Gişe bariyerleri: otobüs yaklaşınca kalkar
+    this.bariyerler.forEach((b, i) => { b.rotation.z = (k.giseler?.[i] ?? 0) * Math.PI * 0.47; });
     // Otobüsler
     const var_ = new Set<string>();
     for (const o of k.otobusler) {

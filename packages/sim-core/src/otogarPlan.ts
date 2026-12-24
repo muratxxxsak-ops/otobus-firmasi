@@ -45,6 +45,8 @@ export interface OtogarPlani {
   susler: Sus[];
   /** Boştaki otobüslerin beklediği park alanı (en üstte) ve yerleri (burun aşağı, avluya bakar). */
   bekleme: { alan: PlanNokta[]; yerler: (PlanNokta & { aci: number })[] };
+  /** Avlunun yola açıldığı giriş/çıkış gişeleri (bariyerli); aci gidiş yönü. */
+  giseler: (PlanNokta & { aci: number; tur: "giris" | "cikis" })[];
   /** Çatı rengi (ör. Konya'nın kırmızı çatısı); yoksa açık gri. */
   catiRenk?: string;
   /** Çatıdaki otogar adı yazısı. */
@@ -295,10 +297,12 @@ function yarimhalka(k: number): HamPlan {
     peronlar.push({ no: 0, c: n(cx + Math.cos(a) * R, cy + Math.sin(a) * R), n: n(Math.cos(a), Math.sin(a)), rota: 0 });
   }
   const ba = Math.min(a0, bas - 0.06), bb = Math.max(a1, bas + adim * k + 0.06);
-  const alt = yol.y + 8;
+  const kuzey = yol.y - 8;
   // Şerit yarım halkanın kuzey uçlarından biraz yukarıda başlar: otobüs batıdaki ayrı bir
   // koridordan kuzeye çıkıp geniş bir dönüşle şeride girer (iç içe geçen saç tokası olmasın).
-  const serit = yayN(rs, Math.PI + 0.3, -0.3, 40);
+  // Sağdan akan trafik: otobüs yolun kuzey (batıya giden) şeridinden sağa dönerek doğu köşesinden girer,
+  // yarım halkayı saat yönünde dolaşır, batı köşesinden çıkıp yine sağa dönerek batıya gider.
+  const serit = yayN(rs, -0.3, Math.PI + 0.3, 40);
   const ilk = serit[0]!, son = serit[serit.length - 1]!;
   const gx = cx - rs - 32, cxk = cx + rs + 32;
   return {
@@ -306,7 +310,7 @@ function yarimhalka(k: number): HamPlan {
     binalar: [[...yayN(Rd, ba - 0.03, bb + 0.03), ...yayN(Ri, bb + 0.03, ba - 0.03)]],
     kaldirimlar: [[...yayN(R, ba, bb), ...yayN(Rd, bb, ba)]],
     avlular: [[n(14, cy - 30), n(W - 14, cy - 30), n(W - 14, yol.y - YOL_GEN / 2), n(14, yol.y - YOL_GEN / 2), n(14, cy - 30), ...yayN(R, Math.PI + 0.25, -0.25).reverse()]],
-    rotalar: [{ giris: [n(-70, alt), n(gx - 24, alt), n(gx, alt - 24), n(gx, ilk.y - 6), n(gx + 14, ilk.y - 24)], serit, cikis: [n(cxk - 14, son.y - 24), n(cxk, son.y - 6), n(cxk, alt - 24), n(cxk + 24, alt), n(W + 70, alt)] }],
+    rotalar: [{ giris: [n(W + 70, kuzey), n(cxk + 24, kuzey), n(cxk, kuzey - 24), n(cxk, ilk.y - 6), n(cxk - 14, ilk.y - 24)], serit, cikis: [n(gx + 14, son.y - 24), n(gx, son.y - 6), n(gx, kuzey - 24), n(gx - 24, kuzey), n(-70, kuzey)] }],
     kapilar: [0.25, 0.4, 0.5, 0.6, 0.75].map((t) => { const a = ba + (bb - ba) * t; return n(cx + Math.cos(a) * Rd, cy + Math.sin(a) * Rd); }),
     susler: [
       { tur: "kubbe", x: cx, y: cy + Ri * 0.12, r: Math.min(44, Ri * 0.5) },
@@ -320,7 +324,7 @@ function yarimhalka(k: number): HamPlan {
   };
 }
 
-type HamPlan = Omit<OtogarPlani, "bekleme">;
+type HamPlan = Omit<OtogarPlani, "bekleme" | "giseler">;
 const BEKLEME_DERIN = 92;
 /** Bütün planı aşağı kaydırıp en üste boştaki otobüsler için bekleme (park) alanı ekler. */
 function beklemeEkle(p: HamPlan): OtogarPlani {
@@ -340,7 +344,29 @@ function beklemeEkle(p: HamPlan): OtogarPlani {
   const bas = (p.W - (adet - 1) * adim) / 2;
   const yerler = Array.from({ length: adet }, (_, i) => ({ x: bas + i * adim, y: 8 + L / 2 + 4, aci: Math.PI / 2 }));
   const alan = [n(bas - adim, 4), n(bas + adet * adim, 4), n(bas + adet * adim, D - 2), n(bas - adim, D - 2)];
-  return { ...p, bekleme: { alan, yerler } };
+  return { ...p, bekleme: { alan, yerler }, giseler: giseBul(p) };
+}
+
+/** Yoldan avluya giriş ve avludan yola çıkış çizgisinin (yolun üst kenarından biraz içeride) geçildiği yerler. */
+function giseBul(p: HamPlan): OtogarPlani["giseler"] {
+  const sinir = p.yol.y - p.yol.genislik / 2 - 16;
+  const kesis = (yol: PlanNokta[], yukari: boolean) => {
+    for (let i = 0; i < yol.length - 1; i++) {
+      const a = yol[i]!, b = yol[i + 1]!;
+      if (yukari ? a.y > sinir && b.y <= sinir : a.y < sinir && b.y >= sinir) {
+        const t = (sinir - a.y) / (b.y - a.y || 1);
+        return { x: a.x + (b.x - a.x) * t, y: sinir, aci: Math.atan2(b.y - a.y, b.x - a.x) };
+      }
+    }
+  };
+  const out: OtogarPlani["giseler"] = [];
+  for (const r of p.rotalar) {
+    const g = kesis([...r.giris, r.serit[0]!], true);
+    if (g && !out.some((q) => Math.hypot(q.x - g.x, q.y - g.y) < 20)) out.push({ ...g, tur: "giris" });
+    const c = kesis([r.serit[r.serit.length - 1]!, ...r.cikis], false);
+    if (c && !out.some((q) => Math.hypot(q.x - c.x, q.y - c.y) < 20)) out.push({ ...c, tur: "cikis" });
+  }
+  return out;
 }
 
 /** Şehrin otogar planı (peron sayısı ve tipi şehre göre). */

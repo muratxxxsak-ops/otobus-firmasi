@@ -42,6 +42,10 @@ describe("otogar planı", () => {
         const p = otogarPlani(c, tip);
         expect(p.peronlar).toHaveLength(k);
         expect(p.bekleme.yerler.length).toBeGreaterThanOrEqual(4);
+        // Her otogarın en az bir girişi ve bir çıkışı (gişe) var, avlunun yol tarafında
+        expect(p.giseler.some((g) => g.tur === "giris"), `${tip} ${k}: giriş gişesi yok`).toBe(true);
+        expect(p.giseler.some((g) => g.tur === "cikis"), `${tip} ${k}: çıkış gişesi yok`).toBe(true);
+        for (const g of p.giseler) expect(g.x > -40 && g.x < p.W + 40 && g.y < p.yol.y).toBe(true);
         for (const y of p.bekleme.yerler) {
           expect(y.x > OTOBUS_EN && y.x < p.W - OTOBUS_EN && y.y - OTOBUS_BOY / 2 > 0).toBe(true);
           for (const q of koseler(y, y.aci)) expect(p.binalar.some((b) => icinde(q, b)), `${tip} ${k}: bekleme yeri binada`).toBe(false);

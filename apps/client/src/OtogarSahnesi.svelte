@@ -2,7 +2,7 @@
   import { SEHIR_KARTLARI } from "@otobus/data";
   import {
     beklemedenGelisYolu, beklemeyeGidisYolu, bekleyenOtobusler, cikisYolu, firmaBasHarfleri, gelisYolu, geriManevra, kalkisTablosu, kapiNoktalari, OTOBUS_BOY, OTOBUS_EN, otogarBoyu, otogarDurumu, otogarPlani, otogarTipi,
-    parkYeri, peronSayisi, yolNoktasi, type PlanNokta, type PerondakiOtobus, type PeronYeri, type World, type Yol,
+    parkYeri, peronSayisi, yolNoktasi, type OtogarPlani, type PlanNokta, type PerondakiOtobus, type PeronYeri, type World, type Yol,
   } from "@otobus/sim-core";
   import Logo from "./Logo.svelte";
   import { anons, ayarOku, ortamSesi, saatMetni, ses } from "./ses";
@@ -41,7 +41,7 @@
     import("./otogar3d").then((m) => {
       if (!m.webglVar()) { mod3d = false; return; }
       r3d = new m.Otogar3D(tuval3d, plan, sehir.ad.toLocaleUpperCase("tr") + " OTOGARI");
-    }).catch(() => (mod3d = false)).finally(() => (yukleniyor3d = false));
+    }).catch((e) => { console.error("3D açılamadı", e); mod3d = false; }).finally(() => (yukleniyor3d = false));
   });
   $effect(() => () => { r3d?.birak(); r3d = null; });
   function modDegis() { mod3d = !mod3d; localStorage.setItem("otobus-otogar-3d", mod3d ? "1" : "0"); }
@@ -58,6 +58,21 @@
     sira: number; bekleme: number;
     /** Seferi bitince bekleme alanına gidiyorsa park yerinin sırası. */
     hedefYer?: number;
+  }
+  /** Gişe bariyerlerinin açıklığı (0 kapalı, 1 tam açık); otobüs yaklaşınca kalkar. */
+  let giseAciklik: number[] = [];
+  function giseleriGuncelle(dt: number) {
+    if (giseAciklik.length !== plan.giseler.length) giseAciklik = plan.giseler.map(() => 0);
+    plan.giseler.forEach((gs, i) => {
+      let yakin = false;
+      for (const g of gorseller.values()) {
+        if (g.faz === "park" || !g.yol) continue;
+        const d = durus(g);
+        if (Math.hypot(d.x - gs.x, d.y - gs.y) < 95) { yakin = true; break; }
+      }
+      const h = yakin ? 1 : 0;
+      giseAciklik[i] = giseAciklik[i]! + (h - giseAciklik[i]!) * Math.min(1, dt * (yakin ? 5 : 1.6));
+    });
   }
   /** Bekleme alanında hangi otobüs hangi yerde (otobüs kimliği → yer sırası); yerler kalıcıdır, kimse yer değiştirmez. */
   const yerler = new Map<string, number>();
@@ -234,7 +249,7 @@
   }
   function onuKapali(g: Gorsel, hepsi: Gorsel[]): boolean {
     if (g.bekleme > 30) return false;
-    const ileri = durus(g, 6 + g.v * 0.5);
+    const ileri = durus(g, 10 + g.v * 0.5);
     const simdi = durus(g);
     // Perondan geri çıkmaya başlamadan bütün manevra yolu boş olmalı (yoldan geçen otobüs önce geçer)
     if (g.faz === "geri" && g.m < 1 && g.yol) {
@@ -280,7 +295,7 @@
         if (ayrili) return true;
       }
       if (!carpisir(ileri, xs)) continue;
-      const karsilikli = x.faz !== "park" && carpisir(durus(x, 6 + x.v * 0.5), simdi);
+      const karsilikli = x.faz !== "park" && carpisir(durus(x, 10 + x.v * 0.5), simdi);
       if (karsilikli) {
         // Karşılıklı kilitte öndeki gider (arkadaki onun içinden geçmesin); kafa kafaya ise önce gelen
         const xOnumde = g.faz !== "geri" && onde(simdi, xs), benOnunde = x.faz !== "geri" && onde(xs, simdi);
@@ -555,6 +570,46 @@
     c.restore();
   }
 
+  /** Çiçek tarhı: yeşil yuva üstünde renkli çiçekler (yere göre sabit desen). */
+  function cicekCiz(c: CanvasRenderingContext2D, x: number, y: number, en: number, boy: number) {
+    c.fillStyle = "#3f6212"; c.beginPath(); c.ellipse(x, y, en, boy, 0, 0, Math.PI * 2); c.fill();
+    const renk = ["#f43f5e", "#facc15", "#f8fafc", "#a855f7", "#fb923c"];
+    for (let i = 0; i < 9; i++) {
+      const t = ((x * 7 + i * 13) % 17) / 17, u = ((x * 3 + i * 11) % 13) / 13;
+      c.fillStyle = renk[(((i + Math.round(x)) % renk.length) + renk.length) % renk.length]!;
+      c.beginPath(); c.arc(x + (t - 0.5) * en * 1.6, y + (u - 0.5) * boy * 1.4, 0.9, 0, Math.PI * 2); c.fill();
+    }
+  }
+  function giseCiz(c: CanvasRenderingContext2D, gs: OtogarPlani["giseler"][number], acik: number) {
+    const dx = Math.cos(gs.aci), dy = Math.sin(gs.aci), rx = -dy, ry = dx;
+    // Durma çizgisi
+    c.strokeStyle = "rgba(255,255,255,.8)"; c.lineWidth = 1.2; c.beginPath();
+    c.moveTo(gs.x - rx * 10 - dx * 3, gs.y - ry * 10 - dy * 3); c.lineTo(gs.x + rx * 10 - dx * 3, gs.y + ry * 10 - dy * 3); c.stroke();
+    // Kulübe (sağda) ve önünde çiçeklik
+    const kx = gs.x + rx * 17, ky = gs.y + ry * 17;
+    c.save(); c.translate(kx, ky); c.rotate(gs.aci);
+    c.fillStyle = "rgba(0,0,0,.3)"; c.fillRect(-6, -4, 14, 11);
+    c.fillStyle = "#f1f5f9"; c.fillRect(-7, -5, 14, 10);
+    c.fillStyle = "#1d4ed8"; c.fillRect(-7, -5, 14, 3);
+    c.fillStyle = "#7dd3fc"; c.fillRect(-5, -1, 4, 3); c.fillRect(1, -1, 4, 3);
+    c.restore();
+    // Yerde GİRİŞ / ÇIKIŞ yazısı (gidiş yönünde okunur)
+    const ic = gs.tur === "giris" ? 26 : -26;
+    c.save(); c.translate(gs.x + dx * ic, gs.y + dy * ic);
+    c.fillStyle = "rgba(255,255,255,.75)"; c.font = "800 6px system-ui"; c.textAlign = "center"; c.textBaseline = "middle";
+    c.fillText(gs.tur === "giris" ? "GİRİŞ" : "ÇIKIŞ", 0, 0);
+    c.restore();
+    cicekCiz(c, kx + dx * 12, ky + dy * 12, 5, 3);
+    cicekCiz(c, gs.x - rx * 17, gs.y - ry * 17, 5, 3);
+    // Bariyer kolu: direkten şeridin karşısına
+    const px = gs.x + rx * 11, py = gs.y + ry * 11, boy = 22 * Math.cos(acik * Math.PI * 0.47);
+    c.fillStyle = "#334155"; c.beginPath(); c.arc(px, py, 1.6, 0, Math.PI * 2); c.fill();
+    c.lineWidth = 1.8; c.setLineDash([3, 3]);
+    c.strokeStyle = "#ef4444"; c.beginPath(); c.moveTo(px, py); c.lineTo(px - rx * boy, py - ry * boy); c.stroke();
+    c.strokeStyle = "#f8fafc"; c.lineDashOffset = 3; c.beginPath(); c.moveTo(px, py); c.lineTo(px - rx * boy, py - ry * boy); c.stroke();
+    c.setLineDash([]); c.lineDashOffset = 0;
+  }
+
   function kare3d(): import("./otogar3d").Kare {
     const otobusler: import("./otogar3d").Otobus3D[] = [];
     const kisiler: import("./otogar3d").Kisi3D[] = [];
@@ -576,7 +631,7 @@
     });
     for (const k of yayalar) kisi(k, true);
     const arabalar = arabalar_.map((a) => ({ x: a.x, y: plan.yol.y + (a.yon === 1 ? 8 : -8), aci: a.yon === 1 ? 0 : Math.PI, renk: a.taksi ? "#facc15" : a.renk }));
-    return { otobusler, kisiler, arabalar, saat: world.dakika % 1440 };
+    return { otobusler, kisiler, arabalar, saat: world.dakika % 1440, giseler: giseAciklik };
   }
 
   let sonZaman = 0;
@@ -587,6 +642,7 @@
     const simdi = performance.now();
     if (anim) {
       const hepsi = [...gorseller.values()];
+      giseleriGuncelle(dt);
       for (const g of hepsi) {
         gorulenFazlar.add(g.faz);
         // Oyun hızlıyken sefer bitmiş ama otobüs daha ekrana bile girmemişse sahneye hiç girmez (kuyruk birikmesin)
@@ -621,10 +677,27 @@
     c.moveTo(-200, yol.y + yol.genislik / 2 - 1.5); c.lineTo(plan.W + 200, yol.y + yol.genislik / 2 - 1.5); c.stroke();
     c.strokeStyle = "#facc15"; c.setLineDash([10, 8]); c.beginPath(); c.moveTo(-200, yol.y); c.lineTo(plan.W + 200, yol.y); c.stroke(); c.setLineDash([]);
     c.fillStyle = "#6b7a55"; c.fillRect(-200, yol.y + yol.genislik / 2, plan.W + 400, 200);
+    // Yolun altındaki çim şeritte çiçek tarhları (ağaçların arasında)
+    for (let x = 33; x < plan.W; x += 46) cicekCiz(c, x, yol.y + yol.genislik / 2 + 10, 9, 4);
     for (let x = 10; x < plan.W; x += 46) agacCiz(c, x, yol.y + yol.genislik / 2 + 9, 6);
     // Avlu asfaltı
     c.fillStyle = "#3a3d43";
     for (const a of plan.avlular) { cokgen(c, a); c.fill(); }
+    // Yolun üst kenarında kaldırım ve bordür (gişe ağızlarında açık)
+    {
+      const ust = yol.y - yol.genislik / 2;
+      const acik = plan.giseler.map((g) => g.x).sort((a, b) => a - b);
+      let bas = -200;
+      const parca = (x0: number, x1: number) => {
+        if (x1 <= x0) return;
+        c.fillStyle = "#d6d3cb"; c.fillRect(x0, ust - 8, x1 - x0, 8);
+        c.fillStyle = "#9ca3af"; c.fillRect(x0, ust - 1.2, x1 - x0, 1.2);
+        // Kaldırım üstünde küçük çiçeklikler
+        for (let x = Math.ceil((x0 + 20) / 60) * 60; x < x1 - 16; x += 60) cicekCiz(c, x, ust - 4, 7, 2.6);
+      };
+      for (const x of acik) { parca(bas, x - 22); bas = x + 22; }
+      parca(bas, plan.W + 200);
+    }
     // Bekleme alanı: çizgili park yerleri ve yazı
     cokgen(c, plan.bekleme.alan); c.fillStyle = "#34373d"; c.fill();
     c.strokeStyle = "rgba(255,255,255,.7)"; c.lineWidth = 0.8; c.beginPath();
@@ -727,6 +800,8 @@
       const f = firma(b.firmaId), y = plan.bekleme.yerler[i]!;
       if (f) otobusCiz(c, y.x, y.y, y.aci, f.kimlik.renk, f.kimlik.serit, firmaBasHarfleri(f), f.id === firmaId, { fren: false, geri: false, sinyal: false, bagaj: false }, zaman);
     });
+    // Gişeler: kulübe ve bariyer kolu (yukarı kalkınca kuşbakışı kısalır)
+    plan.giseler.forEach((gs, i) => giseCiz(c, gs, giseAciklik[i] ?? 0));
     // Yoldaki arabalar
     for (const a of arabalar) arabaCiz(c, a.x, yol.y + (a.yon === 1 ? 8 : -8), a.yon === 1 ? 0 : Math.PI, a.renk, a.taksi);
     // Bina çatısı
