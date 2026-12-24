@@ -46,7 +46,10 @@
   interface Gorsel {
     o: PerondakiOtobus; pr: PeronYeri; faz: Faz; yol?: Yol; m: number; v: number; frenTut: number;
     gitti: boolean; bekleyen: Kisi[]; hareketli: Kisi[]; inen: number; binen: number; sonKisi: number;
+    /** Harekete başladığı an (önce başlayan yol hakkına sahip) ve önü kapalı beklediği süre. */
+    sira: number; bekleme: number;
   }
+  let siraSayac = 0;
   const gorseller = new Map<string, Gorsel>();
   /** Test için: sahne açıldığından beri görülen otobüs fazları (kısa süren fazlar da kaçmasın). */
   const gorulenFazlar = new Set<Faz>();
@@ -87,7 +90,7 @@
   function yeniGorsel(o: PerondakiOtobus, park: boolean): Gorsel | undefined {
     const pr = plan.peronlar[o.peron - 1];
     if (!pr) return;
-    const g: Gorsel = { o, pr, faz: park ? "park" : "geliyor", m: 0, v: 0, frenTut: 0, gitti: false, bekleyen: [], hareketli: [], inen: 0, binen: 0, sonKisi: 0 };
+    const g: Gorsel = { o, pr, faz: park ? "park" : "geliyor", m: 0, v: 0, frenTut: 0, gitti: false, bekleyen: [], hareketli: [], inen: 0, binen: 0, sonKisi: 0, sira: siraSayac++, bekleme: 0 };
     if (!park) { g.yol = gelisYolu(plan, pr); g.v = 70; }
     // Sahne açılınca zaten bekleyen yolcular yerinde
     if (park && o.hal === "kalkacak") {
@@ -142,12 +145,78 @@
 
   function cikisBaslat(g: Gorsel) {
     g.faz = "geri";
+    g.sira = siraSayac++;
     g.yol = geriManevra(plan, g.pr);
     g.m = 0; g.v = 0;
     if (g.o.hal !== "geldi") ses.kalkis();
     // Binemeyen yolcular binaya döner
     for (const k of g.bekleyen) { k.yol = [enYakinKapi(k)]; k.sonra = "sil"; g.hareketli.push(k); }
     g.bekleyen = [];
+  }
+
+  // ------------------------------------------------------------ çarpışma: önü doluysa bekle
+  interface Duruş { x: number; y: number; aci: number }
+  function durus(g: Gorsel, ileri = 0): Duruş {
+    if (g.faz === "park" || !g.yol) { const pk = parkYeri(g.pr); return { x: pk.merkez.x, y: pk.merkez.y, aci: pk.aci }; }
+    return yolNoktasi(g.yol, Math.min(g.yol.boy, g.m + ileri));
+  }
+  /** İki otobüs dikdörtgeni (yarı boy a, yarı en b) üst üste biniyor mu (ayırma ekseni sınaması). */
+  function carpisir(p: Duruş, q: Duruş): boolean {
+    const a = OTOBUS_BOY / 2 + 1.5, b = OTOBUS_EN / 2 + 0.4;
+    if (Math.hypot(p.x - q.x, p.y - q.y) > 2 * Math.hypot(a, b)) return false;
+    const eks = [p.aci, p.aci + Math.PI / 2, q.aci, q.aci + Math.PI / 2];
+    const kose = (d: Duruş) => [[a, b], [a, -b], [-a, b], [-a, -b]].map(([u, v]) => ({ x: d.x + Math.cos(d.aci) * u! - Math.sin(d.aci) * v!, y: d.y + Math.sin(d.aci) * u! + Math.cos(d.aci) * v! }));
+    const kp = kose(p), kq = kose(q);
+    for (const t of eks) {
+      const ux = Math.cos(t), uy = Math.sin(t);
+      const pr = (k: { x: number; y: number }[]) => k.map((c) => c.x * ux + c.y * uy);
+      const A = pr(kp), B = pr(kq);
+      if (Math.max(...A) < Math.min(...B) || Math.max(...B) < Math.min(...A)) return false;
+    }
+    return true;
+  }
+  /** Gidilecek yerde başka otobüs varsa true. Karşılıklı tıkanmada önce harekete başlayan geçer; uzun bekleyen de sonunda geçer. */
+  const gorunur = (d: Duruş) => d.x > 0 && d.x < plan.W && d.y > 0 && d.y < plan.H;
+  function onuKapali(g: Gorsel, hepsi: Gorsel[]): boolean {
+    if (g.bekleme > 30) return false;
+    const ileri = durus(g, 6 + g.v * 0.5);
+    const simdi = durus(g);
+    // Perondan geri çıkmaya başlamadan bütün manevra yolu boş olmalı (yoldan geçen otobüs önce geçer)
+    if (g.faz === "geri" && g.m < 1 && g.yol) {
+      // Yakında başka biri manevra yapıyor ya da yeni çıkıyorsa sıra beklenir (aynı anda tek manevra)
+      for (const x of hepsi) {
+        if (x === g || !x.yol) continue;
+        const yakin = Math.hypot(durus(x).x - simdi.x, durus(x).y - simdi.y) < 170;
+        if (yakin && ((x.faz === "geri" && x.m > 0 && x.sira < g.sira) || (x.faz === "gidiyor" && x.m < 70))) { g.sira = siraSayac++; return true; }
+      }
+      for (let m = 0; m <= g.yol.boy; m += 8) {
+        const d = yolNoktasi(g.yol, m);
+        for (const x of hepsi) {
+          if (x === g || x.faz === "park" || carpisir(simdi, durus(x))) continue;
+          // Çıkmayı bekleyen otobüs sıranın en sonuna geçer (yoldakilere öncelik)
+          if ([0, 30, 60, 90, 120, 160, 200, 250, 300].some((ileri) => carpisir(d, durus(x, ileri)))) { g.sira = siraSayac++; return true; }
+        }
+      }
+    }
+    for (const x of hepsi) {
+      if (x === g) continue;
+      // Peronda duran otobüsler yolu kapatmaz (köşelerde şeride az taşsalar da); sadece gidilecek peron doluysa beklenir
+      if (x.faz === "park" && !(g.faz === "geliyor" && x.pr.no === g.pr.no)) continue;
+      const xs = durus(x);
+      // Zaten iç içeyse (aynı anda girişe gelenler): sonra gelen, öndeki açılana kadar bekler
+      if (carpisir(simdi, xs)) { if (x.faz !== "park" && x.sira < g.sira) return true; continue; }
+      // Geri manevradaki otobüsün kalan yolu ona ayrılmıştır: diğerleri o alana girmez
+      if (x.faz === "geri" && g.faz !== "geri" && x.yol && x.m > 0 && x.m < x.yol.boy) {
+        let ayrili = false;
+        for (let m = x.m; m <= x.yol.boy && !ayrili; m += 8) ayrili = carpisir(ileri, yolNoktasi(x.yol, m));
+        if (ayrili) return true;
+      }
+      if (!carpisir(ileri, xs)) continue;
+      const karsilikli = x.faz !== "park" && carpisir(durus(x, 6 + x.v * 0.5), simdi);
+      if (karsilikli && g.sira < x.sira) continue;
+      return true;
+    }
+    return false;
   }
 
   /** Hız profili: hedefe yaklaşırken frenler (gelişte ve geri manevrada durur), çıkışta hızlanarak gider. */
@@ -435,9 +504,15 @@
     sonZaman = zaman;
     const simdi = performance.now();
     if (anim) {
-      for (const g of [...gorseller.values()]) {
+      const hepsi = [...gorseller.values()];
+      for (const g of hepsi) {
         gorulenFazlar.add(g.faz);
-        if (g.faz !== "park") ilerlet(g, dt);
+        // Oyun hızlıyken sefer bitmiş ama otobüs daha ekrana bile girmemişse sahneye hiç girmez (kuyruk birikmesin)
+        if (g.gitti && g.faz === "geliyor" && !gorunur(durus(g))) { gorseller.delete(g.o.seferId); continue; }
+        if (g.faz !== "park") {
+          if (onuKapali(g, hepsi)) { g.v = 0; g.frenTut = 0.3; g.bekleme += dt; }
+          else { g.bekleme = 0; ilerlet(g, dt); }
+        }
         gorulenFazlar.add(g.faz);
         yolcuAdimi(g, dt, simdi);
       }
@@ -585,7 +660,7 @@
     id = requestAnimationFrame(dongu);
     const durdur = ortamSesi();
     const korna = setInterval(() => { if (Math.random() < 0.3) ses.korna(); }, 9000);
-    (window as unknown as { __otogar: unknown }).__otogar = { saat3d: (dk: number | null) => { if (r3d) r3d.saatZorla = dk; }, fazlar: () => [...gorulenFazlar], zum: () => zum, plan: () => plan, gorseller: () => [...gorseller.values()].map((g) => ({ seferId: g.o.seferId, faz: g.faz, bekleyen: g.bekleyen.length, hareketli: g.hareketli.length, binen: g.binen, inen: g.inen })) };
+    (window as unknown as { __otogar: unknown }).__otogar = { detay: () => [...gorseller.values()].filter((g) => g.faz !== "park").map((g) => ({ p: g.pr.no, faz: g.faz, m: Math.round(g.m), boy: Math.round(g.yol?.boy ?? 0), v: Math.round(g.v), sira: g.sira, bek: Math.round(g.bekleme), gitti: g.gitti, h: g.hareketli.length, ...durus(g) })), ictice: () => { const h = [...gorseller.values()]; const out: string[] = []; for (let i = 0; i < h.length; i++) for (let j = i + 1; j < h.length; j++) if (gorunur(durus(h[i]!)) && gorunur(durus(h[j]!)) && carpisir(durus(h[i]!), durus(h[j]!))) out.push(`${h[i]!.faz}${h[i]!.pr.no}(m${Math.round(h[i]!.m)},b${Math.round(h[i]!.bekleme)},s${h[i]!.sira},x${Math.round(durus(h[i]!).x)},y${Math.round(durus(h[i]!).y)})-${h[j]!.faz}${h[j]!.pr.no}(m${Math.round(h[j]!.m)},b${Math.round(h[j]!.bekleme)},s${h[j]!.sira},x${Math.round(durus(h[j]!).x)},y${Math.round(durus(h[j]!).y)})`); return out; }, saat3d: (dk: number | null) => { if (r3d) r3d.saatZorla = dk; }, fazlar: () => [...gorulenFazlar], zum: () => zum, plan: () => plan, gorseller: () => [...gorseller.values()].map((g) => ({ seferId: g.o.seferId, faz: g.faz, bekleyen: g.bekleyen.length, hareketli: g.hareketli.length, binen: g.binen, inen: g.inen })) };
     return () => { cancelAnimationFrame(id); durdur(); clearInterval(korna); speechSynthesis?.cancel?.(); };
   });
 </script>

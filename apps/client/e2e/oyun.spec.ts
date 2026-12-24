@@ -630,17 +630,20 @@ test("otogarda otobüs yoldan gelip perona yanaşır, yolcular biner, geri manev
   await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>(".hizlar button")].find((b) => b.textContent === "2x")!.click());
   // Fazları izle
   const gorulen = new Set<string>();
-  let binen = 0;
+  let binen = 0, icIce = 0;
   const bas = Date.now();
   while (Date.now() - bas < 110_000 && !(gorulen.has("gidiyor") && gorulen.size >= 4)) {
     const g = await page.evaluate(() => (window as any).__otogar.gorseller());
     for (const x of g) { gorulen.add(x.faz); binen = Math.max(binen, x.binen); }
+    icIce = Math.max(icIce, (await page.evaluate(() => (window as any).__otogar.ictice())).length);
     for (const f of await page.evaluate(() => (window as any).__otogar.fazlar())) gorulen.add(f);
     if (gorulen.has("geliyor") && gorulen.size === 1) await sahne.screenshot({ path: "e2e/sonuc-otogar-gelis.png" });
     await page.waitForTimeout(150);
   }
   expect([...gorulen].sort()).toEqual(["geliyor", "geri", "gidiyor", "park"]);
   expect(binen).toBeGreaterThan(0);
+  // Otobüsler birbirinin içinden geçmez
+  expect(icIce).toBe(0);
   await sahne.screenshot({ path: "e2e/sonuc-otogar-cikis.png" });
   expect(hatalar).toEqual([]);
 });
