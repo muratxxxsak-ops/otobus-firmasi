@@ -2,6 +2,8 @@
 // burası her karede gelen anlık durumu (otobüs, yolcu, araba konumları) üç boyutlu çizer.
 // Plan birimi: otobüs boyu 48 ≈ 12 m, yani 1 birim ≈ 25 cm. Plan (x, y) → sahne (x, z).
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { OtogarPlani, PlanNokta } from "@otobus/sim-core";
 
 export interface Otobus3D { id: string; x: number; y: number; aci: number; renk: string; serit: string; harf: string; benim: boolean; fren: boolean; geri: boolean; bagaj: boolean }
@@ -10,6 +12,61 @@ export interface Araba3D { x: number; y: number; aci: number; renk: string }
 export interface Kare { otobusler: Otobus3D[]; kisiler: Kisi3D[]; arabalar: Araba3D[]; saat: number; /** Gişe bariyerlerinin açıklığı 0-1. */ giseler?: number[] }
 
 const BOY = 48, EN = 12, YUK = 14;
+
+/** Hazır araba modelleri (Kenney Car Kit, CC0): yoldaki ve otoparktaki arabalar. */
+const ARABA_MODELLERI = ["sedan", "suv", "van", "hatchback_sports", "delivery_van", "truck", "police_car"] as const;
+type ModelAdi = (typeof ARABA_MODELLERI)[number] | "taxi";
+let modellerSoz: Promise<Map<ModelAdi, THREE.Object3D>> | null = null;
+/** Modelleri bir kez yükler; boyu 15 birim, burnu +x yönünde, tabanı yerde olacak biçimde düzenler. */
+function modelleriYukle(): Promise<Map<ModelAdi, THREE.Object3D>> {
+  if (modellerSoz) return modellerSoz;
+  const y = new GLTFLoader();
+  y.setMeshoptDecoder(MeshoptDecoder);
+  const taban = (import.meta.env.BASE_URL ?? "/") + "modeller/";
+  const adlar: ModelAdi[] = [...ARABA_MODELLERI, "taxi"];
+  modellerSoz = Promise.all(adlar.map((ad) => y.loadAsync(taban + ad + ".glb").then((g) => {
+    const m = g.scene;
+    const kutu = new THREE.Box3().setFromObject(m), boy = new THREE.Vector3();
+    kutu.getSize(boy);
+    const sar = new THREE.Group();
+    // Uzun yatay eksen x olsun (Kenney arabaları z boyunca uzanır, burnu +z)
+    if (boy.z > boy.x) m.rotation.y = Math.PI / 2;
+    const k2 = new THREE.Box3().setFromObject(m), mer = new THREE.Vector3(); k2.getCenter(mer);
+    const olcek = 15 / Math.max(boy.x, boy.z);
+    m.position.set(-mer.x, -k2.min.y, -mer.z);
+    const ic = new THREE.Group(); ic.add(m); ic.scale.setScalar(olcek);
+    sar.add(ic);
+    sar.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; } });
+    return [ad, sar] as const;
+  }))).then((l) => new Map(l));
+  return modellerSoz;
+}
+
+/** Otobüsün yan kesiti (x boyuna, y yükseklik): yerden yüksek taban, yuvarlak arka, eğik ön cam. */
+function govdeKesiti(): THREE.Shape {
+  const a = BOY / 2, alt = 1.7, ust = YUK - 0.4, r = 2.2;
+  const s = new THREE.Shape();
+  s.moveTo(-a + r, alt);
+  s.lineTo(a - 1.6, alt);
+  s.quadraticCurveTo(a, alt, a, alt + 1.8);           // ön tampon
+  s.lineTo(a, 7.2);
+  s.lineTo(a - 1.4, ust - 1.2);                         // eğik ön cam
+  s.quadraticCurveTo(a - 1.9, ust, a - 3.6, ust);
+  s.lineTo(-a + r, ust);
+  s.quadraticCurveTo(-a, ust, -a, ust - r);             // yuvarlak arka tavan
+  s.lineTo(-a, alt + r);
+  s.quadraticCurveTo(-a, alt, -a + r, alt);
+  return s;
+}
+let govdeGeo: THREE.BufferGeometry | null = null;
+function govdeGeometrisi(): THREE.BufferGeometry {
+  if (govdeGeo) return govdeGeo;
+  const kal = EN - 1.4;
+  const g = new THREE.ExtrudeGeometry(govdeKesiti(), { depth: kal, bevelEnabled: true, bevelThickness: 0.7, bevelSize: 0.6, bevelSegments: 3, curveSegments: 6 });
+  g.translate(0, 0, -kal / 2);
+  g.computeVertexNormals();
+  return (govdeGeo = g);
+}
 
 function sekil(p: PlanNokta[]): THREE.Shape {
   const s = new THREE.Shape();
@@ -45,7 +102,11 @@ export class Otogar3D {
   private kisiBas: THREE.InstancedMesh;
   private arabaM: THREE.InstancedMesh;
   private ortak = {
-    teker: new THREE.CylinderGeometry(2.1, 2.1, 1.6, 14).rotateX(Math.PI / 2),
+    teker: new THREE.CylinderGeometry(2.1, 2.1, 1.6, 18).rotateX(Math.PI / 2),
+    jant: new THREE.CylinderGeometry(1.2, 1.2, 1.7, 12).rotateX(Math.PI / 2),
+    metal: new THREE.MeshPhongMaterial({ color: 0xcbd5e1, shininess: 100, specular: 0xffffff }),
+    kapiCam: new THREE.MeshPhongMaterial({ color: 0x1e293b, shininess: 90, specular: 0x88aacc }),
+    tabela: new THREE.MeshBasicMaterial({ color: 0xf59e0b }),
     siyah: new THREE.MeshLambertMaterial({ color: 0x111827 }),
     cam: new THREE.MeshPhongMaterial({ color: 0x0f172a, shininess: 90, specular: 0x88aacc }),
     gri: new THREE.MeshLambertMaterial({ color: 0xd1d5db }),
@@ -53,12 +114,16 @@ export class Otogar3D {
   private renkler = new Map<string, THREE.Material>();
   private cephe = new THREE.MeshPhongMaterial({ color: 0x7fa9c4, shininess: 80, specular: 0xffffff, emissive: 0xfde68a, emissiveIntensity: 0 });
   private bariyerler: THREE.Group[] = [];
+  private modeller: Map<ModelAdi, THREE.Object3D> | null = null;
+  private modelIstendi = false;
+  private yolArabalari: { ad: ModelAdi; o: THREE.Object3D }[] = [];
+  private parkKutulari: { m: THREE.Mesh; ad: ModelAdi; aci: number }[] = [];
   private lambalar: THREE.MeshBasicMaterial = new THREE.MeshBasicMaterial({ color: 0x475569 });
   /** Test ve tanıtım için saat zorlanabilir (dakika). */
   saatZorla: number | null = null;
   /** Kamera: hedef nokta, uzaklık, yön ve eğim. */
   hedef = new THREE.Vector3();
-  private sigdi = false;
+  sigdi = false;
   /** Bütün otogarın ekrana sığdığı uzaklık. */
   sigdir(): number {
     const v = (this.kam.fov * Math.PI) / 360, h = Math.atan(Math.tan(v) * this.kam.aspect);
@@ -247,6 +312,7 @@ export class Otogar3D {
           if ((i++ * 7) % 5 >= 3) continue;
           const a = new THREE.Mesh(new THREE.BoxGeometry(6, 5, 13), new THREE.MeshLambertMaterial({ color: renk[i % renk.length] }));
           a.position.set(x, 3, yy); a.castShadow = true; s.add(a);
+          this.parkKutulari.push({ m: a, ad: renk[i % renk.length] === 0xfacc15 ? "taxi" : ARABA_MODELLERI[(i * 5) % 4]!, aci: yy < su.y ? Math.PI / 2 : -Math.PI / 2 });
         }
       } else if (su.tur === "kubbe") {
         // Camlı kubbeli rotunda (Konya terminalinin ortası)
@@ -282,6 +348,31 @@ export class Otogar3D {
     }
   }
 
+  private boyalar = new Map<string, THREE.MeshPhongMaterial>();
+  /** Yan boya: alt kenardan öne doğru yükselen iki kavisli şerit ve firmanın baş harfleri. */
+  private boyaDokusu(renk: string, serit: string, harf: string): THREE.MeshPhongMaterial {
+    const anahtar = renk + serit + harf;
+    let m = this.boyalar.get(anahtar);
+    if (m) return m;
+    const W = 512, H = 80, c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    const x = c.getContext("2d")!;
+    const dalga = (y0: number, y1: number, kal: number, stil: string) => {
+      x.fillStyle = stil; x.beginPath();
+      x.moveTo(0, y0); x.bezierCurveTo(W * 0.35, y0, W * 0.55, y1, W, y1);
+      x.lineTo(W, y1 + kal); x.bezierCurveTo(W * 0.55, y1 + kal, W * 0.35, y0 + kal * 1.6, 0, y0 + kal * 1.6);
+      x.closePath(); x.fill();
+    };
+    dalga(H * 0.62, H * 0.2, 9, serit);
+    dalga(H * 0.82, H * 0.48, 5, "rgba(255,255,255,.85)");
+    x.font = "900 40px system-ui"; x.textAlign = "center"; x.textBaseline = "middle";
+    x.fillStyle = "rgba(0,0,0,.25)"; x.fillText(harf, W * 0.3 + 2, H * 0.46 + 2);
+    x.fillStyle = "#ffffff"; x.fillText(harf, W * 0.3, H * 0.46);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    m = new THREE.MeshPhongMaterial({ map: t, transparent: true, shininess: 60, polygonOffset: true, polygonOffsetFactor: -2 });
+    this.boyalar.set(anahtar, m);
+    return m;
+  }
   private renk(r: string): THREE.Material {
     let m = this.renkler.get(r);
     if (!m) { m = new THREE.MeshPhongMaterial({ color: r, shininess: 60, specular: 0x555555 }); this.renkler.set(r, m); }
@@ -290,24 +381,56 @@ export class Otogar3D {
 
   private otobusYap(o: Otobus3D) {
     const g = new THREE.Group();
-    const govde = new THREE.Mesh(new THREE.BoxGeometry(BOY, YUK - 3, EN), this.renk(o.renk));
-    govde.position.y = (YUK - 3) / 2 + 2.2;
-    // Yan ve ön camlar: gövdenin üst bandı boyunca koyu cam
-    const cam = new THREE.Mesh(new THREE.BoxGeometry(BOY - 6, 4.2, EN + 0.2), this.ortak.cam); cam.position.set(1, YUK - 3.6, 0);
-    const on = new THREE.Mesh(new THREE.BoxGeometry(0.4, 7, EN - 1.4), this.ortak.cam); on.position.set(BOY / 2 + 0.05, YUK - 5.5, 0);
-    const serit = new THREE.Mesh(new THREE.BoxGeometry(BOY - 10, 1.2, EN + 0.25), this.renk(o.serit)); serit.position.set(-1, 5.5, 0);
-    const klima = new THREE.Mesh(new THREE.BoxGeometry(BOY * 0.26, 1.4, EN - 4), this.ortak.gri); klima.position.set(-2, YUK - 0.1, 0);
-    g.add(govde, cam, on, serit, klima);
-    // Yan yazı: firmanın baş harfleri
-    const yazi = new THREE.MeshBasicMaterial({ map: yaziDokusu(o.harf, 128, 64, "#ffffff", "rgba(0,0,0,0)", "900 46px system-ui"), transparent: true });
-    for (const sg of [-1, 1]) { const y = new THREE.Mesh(new THREE.PlaneGeometry(10, 5), yazi); y.position.set(-BOY * 0.25, 8, sg * (EN / 2 + 0.15)); y.rotation.y = sg > 0 ? 0 : Math.PI; g.add(y); }
-    for (const x of [BOY * 0.32, -BOY * 0.2, -BOY * 0.34]) for (const z of [-EN / 2 + 0.5, EN / 2 - 0.5]) { const t = new THREE.Mesh(this.ortak.teker, this.ortak.siyah); t.position.set(x, 2.1, z); g.add(t); }
+    const a = BOY / 2;
+    // Gövde: yuvarlatılmış kenarlı, eğik ön camlı tek parça
+    const govde = new THREE.Mesh(govdeGeometrisi(), this.renk(o.renk));
+    g.add(govde);
+    // Yan cam bandı ve araları gövde renginde dikmeler
+    const cam = new THREE.Mesh(new THREE.BoxGeometry(BOY - 9, 4.3, EN + 0.25), this.ortak.cam); cam.position.set(-1.5, YUK - 3.9, 0);
+    g.add(cam);
+    for (let x = -a + 6; x < a - 7; x += 6.2) { const d = new THREE.Mesh(new THREE.BoxGeometry(0.7, 4.4, EN + 0.35), this.renk(o.renk)); d.position.set(x, YUK - 3.9, 0); g.add(d); }
+    // Ön cam (eğik) ve üstünde güzergâh tabelası
+    const onCam = new THREE.Mesh(new THREE.BoxGeometry(0.3, 5.6, EN - 0.8), this.ortak.cam);
+    onCam.position.set(a - 0.75, 9.9, 0); onCam.rotation.z = Math.atan2(1.4, 6.0); g.add(onCam);
+    const tab = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.9, EN - 3), this.ortak.tabela); tab.position.set(a - 2.0, YUK - 1.3, 0); tab.rotation.z = onCam.rotation.z; g.add(tab);
+    // Arka cam ve motor ızgarası
+    const arkaCam = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.2, EN - 3), this.ortak.cam); arkaCam.position.set(-a - 0.55, YUK - 4.2, 0); g.add(arkaCam);
+    const izgara = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.2, EN - 4), this.ortak.siyah); izgara.position.set(-a - 0.55, 4.6, 0); g.add(izgara);
+    // Sağ ön kapı (camlı, iki kanat çizgisi) ve orta kapı
+    for (const [x, gen] of [[a - 4.6, 3.6], [-1, 3.2]] as const) {
+      const k = new THREE.Mesh(new THREE.BoxGeometry(gen, 9.6, 0.3), this.ortak.kapiCam); k.position.set(x, 6.9, EN / 2 + 0.02); g.add(k);
+      const ara = new THREE.Mesh(new THREE.BoxGeometry(0.25, 9.6, 0.35), this.renk(o.renk)); ara.position.set(x, 6.9, EN / 2 + 0.05); g.add(ara);
+    }
+    // Firma boyası: yanlarda kavisli şerit ve baş harfler (tek doku, gövdeye yapışık)
+    const boya = this.boyaDokusu(o.renk, o.serit, o.harf);
+    for (const sg of [-1, 1]) {
+      const d = new THREE.Mesh(new THREE.PlaneGeometry(BOY - 2, 7.4), boya);
+      d.position.set(0, 5.6, sg * (EN / 2 + 0.03)); d.rotation.y = sg > 0 ? 0 : Math.PI;
+      if (sg < 0) d.scale.x = -1; // sol yanda da şerit arkadan öne aksın
+      g.add(d);
+    }
+    // Tavan: klima kutusu ve kaçış kapakları
+    const klima = new THREE.Mesh(new THREE.BoxGeometry(BOY * 0.24, 1.3, EN - 4), this.ortak.gri); klima.position.set(-3, YUK + 0.55, 0);
+    const kapak = new THREE.Mesh(new THREE.BoxGeometry(3, 0.4, 3), this.ortak.gri); kapak.position.set(10, YUK + 0.35, 0);
+    g.add(klima, kapak);
+    // Kulak tipi aynalar (önde iki yanda, öne sarkık)
+    for (const sg of [-1, 1]) {
+      const kol = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.4, 0.4), this.ortak.siyah); kol.position.set(a + 0.6, YUK - 2.2, sg * (EN / 2 - 0.4)); kol.rotation.y = sg * -0.5;
+      const ayna = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.4, 1.1), this.ortak.siyah); ayna.position.set(a + 1.6, YUK - 3.4, sg * (EN / 2 + 0.3));
+      g.add(kol, ayna);
+    }
+    // Tekerlekler (ön tek, arka çift dingil) ve jantlar
+    for (const x of [a - 9, -a + 13, -a + 6.5]) for (const z of [-EN / 2 + 0.3, EN / 2 - 0.3]) {
+      const t = new THREE.Mesh(this.ortak.teker, this.ortak.siyah); t.position.set(x, 2.1, z);
+      const j = new THREE.Mesh(this.ortak.jant, this.ortak.metal); j.position.set(x, 2.1, z);
+      g.add(t, j);
+    }
     const far = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
-    for (const z of [-EN / 2 + 1.8, EN / 2 - 1.8]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1, 2), far); f.position.set(BOY / 2 + 0.1, 4, z); g.add(f); }
+    for (const z of [-EN / 2 + 1.6, EN / 2 - 1.6]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.9, 2.4), far); f.position.set(BOY / 2 + 0.75, 4.2, z); g.add(f); }
     const fren = [0, 1].map(() => new THREE.MeshBasicMaterial({ color: 0x7f1d1d }));
-    [-EN / 2 + 1.5, EN / 2 - 1.5].forEach((z, i) => { const f = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.5, 1.6), fren[i]); f.position.set(-BOY / 2 - 0.1, 6, z); g.add(f); });
+    [-EN / 2 + 1.5, EN / 2 - 1.5].forEach((z, i) => { const f = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.5, 1.6), fren[i]); f.position.set(-BOY / 2 - 0.8, 6, z); g.add(f); });
     // Bagaj kapağı (sağ yanda, açılınca yukarı kalkar)
-    const bagaj = new THREE.Mesh(new THREE.BoxGeometry(BOY * 0.3, 3.5, 0.4), this.renk(o.renk)); bagaj.position.set(-BOY * 0.03, 5, EN / 2 + 0.3); bagaj.visible = false; g.add(bagaj);
+    const bagaj = new THREE.Mesh(new THREE.BoxGeometry(BOY * 0.3, 3.5, 0.4), this.renk(o.renk)); bagaj.position.set(-BOY * 0.03, 4.2, EN / 2 + 0.25); bagaj.visible = false; g.add(bagaj);
     if (o.benim) {
       // Kendi otobüsün: yerde sarı çerçeve
       const sari = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
@@ -339,6 +462,18 @@ export class Otogar3D {
     this.lambalar.color.set(gun < 0.35 ? 0xfff3c4 : 0x475569);
     const gokRenk = new THREE.Color(0x1e293b).lerp(new THREE.Color(0x9cc3e6), gun);
     (this.sahne.background as THREE.Color).copy(gokRenk); this.sahne.fog!.color.copy(gokRenk);
+    // Hazır araba modelleri yüklenince otoparktaki kutuların yerine geçer
+    if (!this.modelIstendi) {
+      this.modelIstendi = true;
+      modelleriYukle().then((m) => {
+        this.modeller = m;
+        for (const p of this.parkKutulari) {
+          const o = m.get(p.ad)!.clone(); o.scale.setScalar(11 / 15);
+          o.position.set(p.m.position.x, 0.7, p.m.position.z); o.rotation.y = p.aci;
+          p.m.visible = false; this.sahne.add(o);
+        }
+      }).catch(() => { /* modeller yüklenemezse kutular kalır */ });
+    }
     // Gişe bariyerleri: otobüs yaklaşınca kalkar
     this.bariyerler.forEach((b, i) => { b.rotation.z = (k.giseler?.[i] ?? 0) * Math.PI * 0.47; });
     // Otobüsler
@@ -367,12 +502,23 @@ export class Otogar3D {
     this.kisiGovde.instanceMatrix.needsUpdate = this.kisiBas.instanceMatrix.needsUpdate = true;
     if (this.kisiGovde.instanceColor) this.kisiGovde.instanceColor.needsUpdate = true;
     const na = Math.min(30, k.arabalar.length);
-    for (let i = 0; i < na; i++) {
+    if (this.modeller) {
+      // Hazır modellerle: her araba kendi modelini alır (taksi sarı taksi, diğerleri renge göre)
+      for (let i = 0; i < na; i++) {
+        const a = k.arabalar[i]!;
+        const ad: ModelAdi = a.renk.toLowerCase() === "#facc15" ? "taxi" : ARABA_MODELLERI[parseInt(a.renk.slice(1, 3), 16) % ARABA_MODELLERI.length]!;
+        let y = this.yolArabalari[i];
+        if (!y || y.ad !== ad) { if (y) this.sahne.remove(y.o); y = { ad, o: this.modeller.get(ad)!.clone() }; this.yolArabalari[i] = y; this.sahne.add(y.o); }
+        y.o.visible = true; y.o.position.set(a.x, 0.7, a.y); y.o.rotation.y = -a.aci;
+      }
+      for (let i = na; i < this.yolArabalari.length; i++) this.yolArabalari[i]!.o.visible = false;
+      this.arabaM.count = 0;
+    } else for (let i = 0; i < na; i++) {
       const a = k.arabalar[i]!;
       m.compose(v.set(a.x, 3.6, a.y), q.setFromEuler(e.set(0, -a.aci, 0)), bir); this.arabaM.setMatrixAt(i, m);
       this.arabaM.setColorAt(i, c.set(a.renk));
     }
-    this.arabaM.count = na;
+    if (!this.modeller) this.arabaM.count = na;
     this.arabaM.instanceMatrix.needsUpdate = true;
     if (this.arabaM.instanceColor) this.arabaM.instanceColor.needsUpdate = true;
     // Kamera
