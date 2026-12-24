@@ -228,7 +228,7 @@ describe("kayıt göçü", () => {
     for (const f of eski.firmalar) delete f.yorumlar;
     for (const b of eski.otobusler) { delete b.eklentiler; delete b.soforId; }
     const yeni = kayitGoc(eski);
-    expect(yeni.surum).toBe(12);
+    expect(yeni.surum).toBe(13);
     expect(yeni.otobusler.every((b) => b.soforId)).toBe(true);
     expect(adaylar(yeni).length).toBeGreaterThan(0);
     runChecked(yeni, 100);

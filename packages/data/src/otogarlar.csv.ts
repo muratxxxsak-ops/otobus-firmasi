@@ -41,7 +41,7 @@ export const OTOGARLAR_CSV = `id,lat,lon,ad,kaynak
 39,41.73117,27.22444,Kırklareli Otobüs Terminali,1
 40,39.17054,34.14975,Kırşehir Otogarı,1
 41,40.77610,29.97423,Kocaeli Şehirlerarası Otobüs Terminali,1
-42,37.86469,32.50365,Karatay Otobüs Terminali,1
+42,37.94971,32.50933,Konya Şehirlerarası Otobüs Terminali,1
 43,39.44260,30.00652,Kütahya Şehirler Arası Otobüs Terminali,1
 44,38.34164,38.25610,Malatya Otogarı - MAŞTİ,1
 45,38.63920,27.44536,Manisa Şehirlerarası Otobüs Terminali,1

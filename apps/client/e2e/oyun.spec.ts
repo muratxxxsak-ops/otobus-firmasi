@@ -213,7 +213,7 @@ test("gidiş-dönüş ve tekrarlı hat açılır, olay kartı seçilebilir", asy
   await page.getByRole("button", { name: "Sefer aç" }).click();
   const harita = page.locator("div.harita");
   await harita.click({ position: await sehirNoktasi(page, 28.98, 41.01) });
-  await harita.click({ position: await sehirNoktasi(page, 32.48, 37.87) });
+  await harita.click({ position: await sehirNoktasi(page, 32.509, 37.95) });
   await expect(page.locator(".duraklar")).toContainText("İstanbul → Konya");
   await page.locator("label", { hasText: "Otobüs" }).locator("select").selectOption({ index: 1 });
   // Konya'da şube yok: tek yön seçilemez
@@ -460,7 +460,7 @@ test("otogar sahnesi, peronlar, şehir kartı, albüm, firma kimliği ve takip",
   await page.getByRole("button", { name: "Sefer aç" }).click();
   const harita = page.locator("div.harita");
   await harita.click({ position: await sehirNoktasi(page, 28.98, 41.01) });
-  await harita.click({ position: await sehirNoktasi(page, 32.48, 37.87) });
+  await harita.click({ position: await sehirNoktasi(page, 32.509, 37.95) });
   await page.locator("label", { hasText: "Otobüs" }).locator("select").selectOption({ index: 1 });
   await page.getByRole("button", { name: "Seferi aç" }).click();
   await expect(page.getByText(/seferi açıldı/)).toBeVisible();
@@ -603,7 +603,7 @@ test("otogarda otobüs yoldan gelip perona yanaşır, yolcular biner, geri manev
   await page.getByRole("button", { name: "Satın al" }).click();
   await page.getByRole("button", { name: "Sefer aç" }).click();
   const harita = page.locator("div.harita");
-  await harita.click({ position: await sehirNoktasi(page, 32.48, 37.87) });
+  await harita.click({ position: await sehirNoktasi(page, 32.509, 37.95) });
   await harita.click({ position: await sehirNoktasi(page, 32.86, 39.93) });
   await page.locator("label", { hasText: "Otobüs" }).locator("select").selectOption({ index: 1 });
   await page.getByRole("button", { name: "Seferi aç" }).click();
