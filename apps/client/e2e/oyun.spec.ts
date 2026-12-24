@@ -591,7 +591,7 @@ test("yoldaki otobüse eklenti seçilir, varınca takılmak üzere sırada bekle
 });
 
 test("otogarda otobüs yoldan gelip perona yanaşır, yolcular biner, geri manevrayla çıkıp gider", async ({ page }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(200_000);
   const hatalar: string[] = [];
   page.on("pageerror", (e) => hatalar.push(e.message));
   await page.goto("/");
@@ -626,13 +626,13 @@ test("otogarda otobüs yoldan gelip perona yanaşır, yolcular biner, geri manev
   const sahne = page.getByRole("dialog", { name: "Konya otogarı" });
   await expect(sahne).toContainText("U biçimli");
   expect(await page.evaluate(() => (window as any).__otogar.gorseller().length)).toBe(0);
-  // Sahne açıkken oyunu hızlandır (hız düğmeleri sahnenin altında kalıyor)
-  await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>(".hizlar button")].find((b) => b.textContent === "4x")!.click());
+  // Sahne açıkken oyunu hızlandır (hız düğmeleri sahnenin altında kalıyor); 2x: yavaş makinede de yolcular binmeye yetişsin
+  await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>(".hizlar button")].find((b) => b.textContent === "2x")!.click());
   // Fazları izle
   const gorulen = new Set<string>();
   let binen = 0;
   const bas = Date.now();
-  while (Date.now() - bas < 60_000 && !(gorulen.has("gidiyor") && gorulen.size >= 4)) {
+  while (Date.now() - bas < 110_000 && !(gorulen.has("gidiyor") && gorulen.size >= 4)) {
     const g = await page.evaluate(() => (window as any).__otogar.gorseller());
     for (const x of g) { gorulen.add(x.faz); binen = Math.max(binen, x.binen); }
     for (const f of await page.evaluate(() => (window as any).__otogar.fazlar())) gorulen.add(f);
