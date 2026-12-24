@@ -5,7 +5,7 @@
     parkYeri, peronSayisi, yolNoktasi, type OtogarPlani, type PlanNokta, type PerondakiOtobus, type PeronYeri, type World, type Yol,
   } from "@otobus/sim-core";
   import Logo from "./Logo.svelte";
-  import { anons, ayarOku, ortamSesi, saatMetni, ses } from "./ses";
+  import { anons, anonsSuruyor, ayarOku, ortamSesi, saatMetni, ses } from "./ses";
 
   let { world, sehirId, firmaId, surum, onKapat }: { world: World; sehirId: string; firmaId: string; surum: number; onKapat: () => void } = $props();
 
@@ -153,15 +153,22 @@
       if (yeni) gorseller.set(o.seferId, yeni);
       // Kalkışa 10 dakika kala anons
     }
+    // Kalkışa 10 dakika kala istikamet ve peron anonsu; kendi otobüsün için 2 dakika kala son çağrı
     for (const o of durum) {
-      if (o.hal === "kalkacak" && o.dk <= 10 && !anonsYapildi.has(o.seferId)) {
+      if (o.hal !== "kalkacak") continue;
+      const f = firma(o.firmaId);
+      if (!f) continue;
+      const nereye = world.sehirler[o.nereye]?.ad ?? "";
+      const benim = o.firmaId === firmaId;
+      if (o.dk <= 10 && !anonsYapildi.has(o.seferId)) {
         anonsYapildi.add(o.seferId);
-        const f = firma(o.firmaId);
-        if (f) {
-          const metin = `Sayın yolcularımız, ${f.ad} firmasının saat ${saatMetni(o.saat)} ${world.sehirler[o.nereye]?.ad} seferi ${o.peron} numaralı perondan kalkmak üzeredir. İyi yolculuklar dileriz.`;
-          if (o.firmaId === firmaId) anonsKuyrugu.unshift(metin); else anonsKuyrugu.push(metin);
-          anonsKuyrugu = anonsKuyrugu.slice(0, 3);
-        }
+        const metin = `Sayın yolcularımız, ${f.ad} firmasının saat ${saatMetni(o.saat)} ${sehir.ad} ${nereye} seferi, ${o.peron} numaralı perondan kalkacaktır. ${nereye} yolcularımızın ${o.peron} numaralı perona gelmeleri rica olunur.`;
+        if (benim) anonsKuyrugu.unshift(metin); else anonsKuyrugu.push(metin);
+        anonsKuyrugu = anonsKuyrugu.slice(0, 3);
+      } else if (benim && o.dk <= 2 && !anonsYapildi.has(o.seferId + ":son")) {
+        anonsYapildi.add(o.seferId + ":son");
+        anonsKuyrugu.unshift(`Son çağrı. ${f.ad} ${nereye} seferi, ${o.peron} numaralı perondan hareket etmek üzeredir.`);
+        anonsKuyrugu = anonsKuyrugu.slice(0, 3);
       }
     }
     for (const [id, g] of gorseller) {
@@ -171,7 +178,7 @@
       if (g.faz === "park") cikisBaslat(g);
     }
     yerleriGuncelle();
-    if (anonsKuyrugu.length && Date.now() - sonAnons > 9000) {
+    if (anonsKuyrugu.length && Date.now() - sonAnons > 14000 && !anonsSuruyor()) {
       sonAnons = Date.now();
       anons(anonsKuyrugu.shift()!);
     }
@@ -845,7 +852,7 @@
     };
     id = requestAnimationFrame(dongu);
     const durdur = ortamSesi();
-    const korna = setInterval(() => { if (Math.random() < 0.3) ses.korna(); }, 9000);
+    const korna = setInterval(() => { if (Math.random() < 0.15 && !anonsSuruyor()) ses.korna(); }, 12000);
     (window as unknown as { __otogar: unknown }).__otogar = { detay: () => [...gorseller.values()].filter((g) => g.faz !== "park").map((g) => ({ p: g.pr.no, faz: g.faz, m: Math.round(g.m), boy: Math.round(g.yol?.boy ?? 0), v: Math.round(g.v), sira: g.sira, bek: Math.round(g.bekleme), gitti: g.gitti, h: g.hareketli.length, ...durus(g) })), ictice: () => { const h = [...gorseller.values()]; const out: string[] = []; for (let i = 0; i < h.length; i++) for (let j = i + 1; j < h.length; j++) if (gorunur(durus(h[i]!)) && gorunur(durus(h[j]!)) && carpisir(durus(h[i]!), durus(h[j]!))) out.push(`${h[i]!.faz}${h[i]!.pr.no}(m${Math.round(h[i]!.m)},b${Math.round(h[i]!.bekleme)},s${h[i]!.sira},x${Math.round(durus(h[i]!).x)},y${Math.round(durus(h[i]!).y)})-${h[j]!.faz}${h[j]!.pr.no}(m${Math.round(h[j]!.m)},b${Math.round(h[j]!.bekleme)},s${h[j]!.sira},x${Math.round(durus(h[j]!).x)},y${Math.round(durus(h[j]!).y)})`); return out; }, saat3d: (dk: number | null) => { if (r3d) r3d.saatZorla = dk; }, kamera3d: (x: number, y: number, uzak: number, yon: number, egim: number) => { if (r3d) { r3d.sigdi = true; r3d.hedef.set(x, 0, y); r3d.uzak = uzak; r3d.yon = yon; r3d.egim = egim; } }, fazlar: () => [...gorulenFazlar], zum: () => zum, plan: () => plan, bekleyen: () => bekleyenler.map((b) => b.firmaId), gorseller: () => [...gorseller.values()].map((g) => ({ seferId: g.o.seferId, faz: g.faz, bekleyen: g.bekleyen.length, hareketli: g.hareketli.length, binen: g.binen, inen: g.inen })) };
     return () => { cancelAnimationFrame(id); durdur(); clearInterval(korna); speechSynthesis?.cancel?.(); };
   });
