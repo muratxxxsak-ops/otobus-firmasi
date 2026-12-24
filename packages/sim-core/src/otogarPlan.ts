@@ -43,6 +43,8 @@ export interface OtogarPlani {
   /** Yolcuların girip çıktığı bina kapıları. */
   kapilar: PlanNokta[];
   susler: Sus[];
+  /** Boştaki otobüslerin beklediği park alanı (en üstte) ve yerleri (burun yukarı). */
+  bekleme: { alan: PlanNokta[]; yerler: (PlanNokta & { aci: number })[] };
   /** Çatı rengi (ör. Konya'nın kırmızı çatısı); yoksa açık gri. */
   catiRenk?: string;
   /** Çatıdaki otogar adı yazısı. */
@@ -87,7 +89,7 @@ function sirala(out: PeronYeri[], k: number, bas: PlanNokta, t: PlanNokta, yon: 
 
 function yolEkle(H: number) { return { y: H - YOL_GEN / 2 - 6, genislik: YOL_GEN }; }
 
-function duz(k: number): OtogarPlani {
+function duz(k: number): HamPlan {
   const W = Math.max(320, k * P + 140), H = 300;
   const yol = yolEkle(H);
   const binaY = 84, curb = binaY + KALDIRIM, serit = curb + SERIT;
@@ -111,7 +113,7 @@ function duz(k: number): OtogarPlani {
   };
 }
 
-function cift(k: number): OtogarPlani {
+function cift(k: number): HamPlan {
   const kUst = Math.ceil(k / 2), kAlt = k - kUst;
   const uz = Math.max(kUst, kAlt) * P;
   const W = Math.max(360, uz + 170);
@@ -144,7 +146,7 @@ function cift(k: number): OtogarPlani {
   };
 }
 
-function u(k: number): OtogarPlani {
+function u(k: number): HamPlan {
   // Konya otogarı gibi: U biçimli bina, peronlar U'nun iç kenarında, ortada otobüs avlusu ve bahçe
   let kTop = Math.max(2, Math.round(k * 0.36));
   let kYan = Math.ceil((k - kTop) / 2);
@@ -187,7 +189,7 @@ function u(k: number): OtogarPlani {
   };
 }
 
-function halka(k: number): OtogarPlani {
+function halka(k: number): HamPlan {
   // İstanbul Esenler gibi: dört yanı bina, içi otobüs avlusu, ortada cami ve bahçe; giriş-çıkış alt kanattaki kapıdan
   const kapiBos = 5; // alt kenarda kapı için boş bırakılan peron sayısı
   const yanK = Math.ceil((k + kapiBos) / 4);
@@ -233,7 +235,7 @@ function halka(k: number): OtogarPlani {
   };
 }
 
-function yay(k: number): OtogarPlani {
+function yay(k: number): HamPlan {
   // Yay biçimli bina: peronlar içbükey yüzde yelpaze gibi açılır
   const aci0 = Math.PI * 1.12, aci1 = Math.PI * 1.88; // üst yay
   const R = Math.max(170, (k * P) / (aci1 - aci0) + 4);
@@ -272,7 +274,7 @@ function yay(k: number): OtogarPlani {
   };
 }
 
-function yarimhalka(k: number): OtogarPlani {
+function yarimhalka(k: number): HamPlan {
   // Konya Şehirlerarası Terminali: kırmızı çatılı yarım halka bina, peronlar dış (dışbükey) yüzde
   // yelpaze gibi dizilir; ortada camlı kubbeli rotunda, kuzeyinde süs havuzları ve otopark.
   const a0 = Math.PI * 0.04, a1 = Math.PI * 0.96;
@@ -318,12 +320,35 @@ function yarimhalka(k: number): OtogarPlani {
   };
 }
 
+type HamPlan = Omit<OtogarPlani, "bekleme">;
+const BEKLEME_DERIN = 72;
+/** Bütün planı aşağı kaydırıp en üste boştaki otobüsler için bekleme (park) alanı ekler. */
+function beklemeEkle(p: HamPlan): OtogarPlani {
+  const D = BEKLEME_DERIN;
+  const kay = (o: unknown, anahtar = ""): void => {
+    if (Array.isArray(o)) { for (const x of o) kay(x); return; }
+    if (!o || typeof o !== "object" || anahtar === "n") return;
+    const r = o as Record<string, unknown>;
+    if (typeof r.x === "number" && typeof r.y === "number") r.y = (r.y as number) + D;
+    for (const [k, v] of Object.entries(r)) if (v && typeof v === "object") kay(v, k);
+  };
+  kay(p.binalar); kay(p.kaldirimlar); kay(p.avlular); kay(p.rotalar); kay(p.peronlar); kay(p.kapilar); kay(p.susler); kay(p.tabela);
+  p.yol.y += D;
+  p.H += D;
+  const x0 = 26, x1 = p.W - 26, adim = OTOBUS_EN + 7;
+  const adet = Math.max(4, Math.floor((x1 - x0) / adim));
+  const bas = (p.W - (adet - 1) * adim) / 2;
+  const yerler = Array.from({ length: adet }, (_, i) => ({ x: bas + i * adim, y: 8 + L / 2 + 4, aci: -Math.PI / 2 }));
+  const alan = [n(bas - adim, 4), n(bas + adet * adim, 4), n(bas + adet * adim, D - 2), n(bas - adim, D - 2)];
+  return { ...p, bekleme: { alan, yerler } };
+}
+
 /** Şehrin otogar planı (peron sayısı ve tipi şehre göre). */
 export function otogarPlani(c: City, tip: OtogarTipi = otogarTipi(c)): OtogarPlani {
   const k = peronSayisi(c);
   const p = tip === "duz" ? duz(k) : tip === "cift" ? cift(k) : tip === "u" ? u(k) : tip === "halka" ? halka(k) : tip === "yarimhalka" ? yarimhalka(k) : yay(k);
   p.peronlar.forEach((x, i) => (x.no = i + 1));
-  return p;
+  return beklemeEkle(p);
 }
 
 // ---------------------------------------------------------------- yollar

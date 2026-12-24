@@ -3,7 +3,7 @@
  * Kimlik sadece görünüştür, oyunda avantaj vermez.
  */
 import type { City } from "@otobus/data";
-import type { Company, Trip, World } from "./types.js";
+import type { Bus, Company, Trip, World } from "./types.js";
 
 export const FIRMA_RENKLERI = [
   "#0284c7", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0d9488", "#db2777", "#ca8a04",
@@ -100,6 +100,14 @@ export function otogarDurumu(w: World, sehirId: string): PerondakiOtobus[] {
     out.push({ ...r, peron: p + 1 });
   }
   return out.sort((a, b) => a.peron - b.peron);
+}
+
+/** Şehirde seferi olmadan bekleyen otobüsler (yolda ya da peronda olmayanlar); bakımdakiler de burada durur. */
+export function bekleyenOtobusler(w: World, sehirId: string, peronda = otogarDurumu(w, sehirId)): Bus[] {
+  const yolda = new Set<string>();
+  for (const t of w.seferler) if (t.durum === "yolda") yolda.add(t.otobusId);
+  for (const o of peronda) yolda.add(o.otobusId);
+  return w.otobusler.filter((b) => b.sehirId === sehirId && !yolda.has(b.id));
 }
 
 /** Seferin bu şehirdeki peronu (perondaysa), yoksa sefer kimliğinden beklenen peron. */

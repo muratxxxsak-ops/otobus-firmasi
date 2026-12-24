@@ -105,6 +105,16 @@ export class Otogar3D {
     const cizgi = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     for (let x = -400; x < p.W + 400; x += 18) { const c = new THREE.Mesh(new THREE.PlaneGeometry(10, 0.9).rotateX(-Math.PI / 2), cizgi); c.position.set(x, 0.75, p.yol.y); s.add(c); }
     for (const a of p.avlular) s.add(zemin(a, 0.6, 0.1, "#3a3d43"));
+    // Bekleme (park) alanı ve çizgileri
+    s.add(zemin(p.bekleme.alan, 0.6, 0.12, "#34373d"));
+    {
+      const ad = (EN + 7) / 2, boy = BOY + 6;
+      const cz = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+      const xs = p.bekleme.yerler.map((y) => y.x - ad);
+      const son = p.bekleme.yerler[p.bekleme.yerler.length - 1];
+      if (son) xs.push(son.x + ad);
+      for (const x of xs) { const c = new THREE.Mesh(new THREE.PlaneGeometry(0.9, boy).rotateX(-Math.PI / 2), cz); c.position.set(x, 0.8, p.bekleme.yerler[0]!.y); s.add(c); }
+    }
     // Peron çizgileri ve numaraları
     const beyaz = new THREE.MeshBasicMaterial({ color: 0xf1f5f9 });
     for (const q of p.peronlar) {

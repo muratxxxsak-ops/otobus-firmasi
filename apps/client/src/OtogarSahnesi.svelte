@@ -1,7 +1,7 @@
 <script lang="ts">
   import { SEHIR_KARTLARI } from "@otobus/data";
   import {
-    cikisYolu, firmaBasHarfleri, gelisYolu, geriManevra, kalkisTablosu, kapiNoktalari, OTOBUS_BOY, OTOBUS_EN, otogarBoyu, otogarDurumu, otogarPlani, otogarTipi,
+    bekleyenOtobusler, cikisYolu, firmaBasHarfleri, gelisYolu, geriManevra, kalkisTablosu, kapiNoktalari, OTOBUS_BOY, OTOBUS_EN, otogarBoyu, otogarDurumu, otogarPlani, otogarTipi,
     parkYeri, peronSayisi, yolNoktasi, type PlanNokta, type PerondakiOtobus, type PeronYeri, type World, type Yol,
   } from "@otobus/sim-core";
   import Logo from "./Logo.svelte";
@@ -17,6 +17,14 @@
   const TIP_AD = { duz: "düz peronlu", cift: "iki yanı peronlu", u: "U biçimli", halka: "avlulu", yay: "yay biçimli", yarimhalka: "yarım halka" } as const;
   const durum = $derived.by(() => { surum; return otogarDurumu(world, sehirId); });
   const tablo = $derived.by(() => { surum; return kalkisTablosu(world, sehirId, 6); });
+  /** Bekleme alanındaki otobüsler: önce benimkiler, yer kadar. */
+  const bekleyenler = $derived.by(() => {
+    surum;
+    const hepsi = bekleyenOtobusler(world, sehirId, durum);
+    hepsi.sort((a, b) => Number(b.firmaId === firmaId) - Number(a.firmaId === firmaId) || (a.id < b.id ? -1 : 1));
+    return hepsi;
+  });
+  const benimBekleyen = $derived(bekleyenler.filter((b) => b.firmaId === firmaId).length);
   const firma = (id: string) => world.firmalar.find((f) => f.id === id);
 
   let kap: HTMLDivElement;
@@ -515,6 +523,10 @@
       const bagaj = g.faz === "park" && ((g.o.hal === "kalkacak" && g.o.dk > 6) || (g.o.hal === "geldi" && g.o.dk < 10));
       otobusler.push({ id: g.o.seferId, x, y, aci, renk: f.kimlik.renk, serit: f.kimlik.serit, harf: firmaBasHarfleri(f), benim: f.id === firmaId, fren: g.frenTut > 0 || (g.faz === "geliyor" && g.v < 25), geri: g.faz === "geri", bagaj });
     }
+    bekleyenler.slice(0, plan.bekleme.yerler.length).forEach((b, i) => {
+      const f = firma(b.firmaId), y = plan.bekleme.yerler[i]!;
+      if (f) otobusler.push({ id: "bekle:" + b.id, x: y.x, y: y.y, aci: y.aci, renk: f.kimlik.renk, serit: f.kimlik.serit, harf: firmaBasHarfleri(f), benim: f.id === firmaId, fren: false, geri: false, bagaj: false });
+    });
     for (const k of yayalar) kisi(k, true);
     const arabalar = arabalar_.map((a) => ({ x: a.x, y: plan.yol.y + (a.yon === 1 ? 8 : -8), aci: a.yon === 1 ? 0 : Math.PI, renk: a.taksi ? "#facc15" : a.renk }));
     return { otobusler, kisiler, arabalar, saat: world.dakika % 1440 };
@@ -566,6 +578,13 @@
     // Avlu asfaltı
     c.fillStyle = "#3a3d43";
     for (const a of plan.avlular) { cokgen(c, a); c.fill(); }
+    // Bekleme alanı: çizgili park yerleri ve yazı
+    cokgen(c, plan.bekleme.alan); c.fillStyle = "#34373d"; c.fill();
+    c.strokeStyle = "rgba(255,255,255,.7)"; c.lineWidth = 0.8; c.beginPath();
+    for (const y of plan.bekleme.yerler) { const xx = y.x - (OTOBUS_EN + 7) / 2; c.moveTo(xx, y.y - OTOBUS_BOY / 2 - 3); c.lineTo(xx, y.y + OTOBUS_BOY / 2 + 3); }
+    const sonYer = plan.bekleme.yerler[plan.bekleme.yerler.length - 1];
+    if (sonYer) { const xx = sonYer.x + (OTOBUS_EN + 7) / 2; c.moveTo(xx, sonYer.y - OTOBUS_BOY / 2 - 3); c.lineTo(xx, sonYer.y + OTOBUS_BOY / 2 + 3); }
+    c.stroke();
     // Şerit okları
     c.strokeStyle = "rgba(255,255,255,.35)"; c.lineWidth = 1.2;
     for (const r of plan.rotalar) {
@@ -656,6 +675,11 @@
         kisiCiz(c, { x: b.x + g.pr.n.x * 3, y: b.y + g.pr.n.y * 3, yol: [], hiz: 0, renk: "#f97316", bagaj: false, sonra: "bekle", aci: Math.atan2(g.pr.n.y, g.pr.n.x), adim: zaman / 200 }, true);
       }
     }
+    // Bekleme alanındaki boş otobüsler
+    bekleyenler.slice(0, plan.bekleme.yerler.length).forEach((b, i) => {
+      const f = firma(b.firmaId), y = plan.bekleme.yerler[i]!;
+      if (f) otobusCiz(c, y.x, y.y, y.aci, f.kimlik.renk, f.kimlik.serit, firmaBasHarfleri(f), f.id === firmaId, { fren: false, geri: false, sinyal: false, bagaj: false }, zaman);
+    });
     // Yoldaki arabalar
     for (const a of arabalar) arabaCiz(c, a.x, yol.y + (a.yon === 1 ? 8 : -8), a.yon === 1 ? 0 : Math.PI, a.renk, a.taksi);
     // Bina çatısı
@@ -700,21 +724,22 @@
     id = requestAnimationFrame(dongu);
     const durdur = ortamSesi();
     const korna = setInterval(() => { if (Math.random() < 0.3) ses.korna(); }, 9000);
-    (window as unknown as { __otogar: unknown }).__otogar = { detay: () => [...gorseller.values()].filter((g) => g.faz !== "park").map((g) => ({ p: g.pr.no, faz: g.faz, m: Math.round(g.m), boy: Math.round(g.yol?.boy ?? 0), v: Math.round(g.v), sira: g.sira, bek: Math.round(g.bekleme), gitti: g.gitti, h: g.hareketli.length, ...durus(g) })), ictice: () => { const h = [...gorseller.values()]; const out: string[] = []; for (let i = 0; i < h.length; i++) for (let j = i + 1; j < h.length; j++) if (gorunur(durus(h[i]!)) && gorunur(durus(h[j]!)) && carpisir(durus(h[i]!), durus(h[j]!))) out.push(`${h[i]!.faz}${h[i]!.pr.no}(m${Math.round(h[i]!.m)},b${Math.round(h[i]!.bekleme)},s${h[i]!.sira},x${Math.round(durus(h[i]!).x)},y${Math.round(durus(h[i]!).y)})-${h[j]!.faz}${h[j]!.pr.no}(m${Math.round(h[j]!.m)},b${Math.round(h[j]!.bekleme)},s${h[j]!.sira},x${Math.round(durus(h[j]!).x)},y${Math.round(durus(h[j]!).y)})`); return out; }, saat3d: (dk: number | null) => { if (r3d) r3d.saatZorla = dk; }, fazlar: () => [...gorulenFazlar], zum: () => zum, plan: () => plan, gorseller: () => [...gorseller.values()].map((g) => ({ seferId: g.o.seferId, faz: g.faz, bekleyen: g.bekleyen.length, hareketli: g.hareketli.length, binen: g.binen, inen: g.inen })) };
+    (window as unknown as { __otogar: unknown }).__otogar = { detay: () => [...gorseller.values()].filter((g) => g.faz !== "park").map((g) => ({ p: g.pr.no, faz: g.faz, m: Math.round(g.m), boy: Math.round(g.yol?.boy ?? 0), v: Math.round(g.v), sira: g.sira, bek: Math.round(g.bekleme), gitti: g.gitti, h: g.hareketli.length, ...durus(g) })), ictice: () => { const h = [...gorseller.values()]; const out: string[] = []; for (let i = 0; i < h.length; i++) for (let j = i + 1; j < h.length; j++) if (gorunur(durus(h[i]!)) && gorunur(durus(h[j]!)) && carpisir(durus(h[i]!), durus(h[j]!))) out.push(`${h[i]!.faz}${h[i]!.pr.no}(m${Math.round(h[i]!.m)},b${Math.round(h[i]!.bekleme)},s${h[i]!.sira},x${Math.round(durus(h[i]!).x)},y${Math.round(durus(h[i]!).y)})-${h[j]!.faz}${h[j]!.pr.no}(m${Math.round(h[j]!.m)},b${Math.round(h[j]!.bekleme)},s${h[j]!.sira},x${Math.round(durus(h[j]!).x)},y${Math.round(durus(h[j]!).y)})`); return out; }, saat3d: (dk: number | null) => { if (r3d) r3d.saatZorla = dk; }, fazlar: () => [...gorulenFazlar], zum: () => zum, plan: () => plan, bekleyen: () => bekleyenler.map((b) => b.firmaId), gorseller: () => [...gorseller.values()].map((g) => ({ seferId: g.o.seferId, faz: g.faz, bekleyen: g.bekleyen.length, hareketli: g.hareketli.length, binen: g.binen, inen: g.inen })) };
     return () => { cancelAnimationFrame(id); durdur(); clearInterval(korna); speechSynthesis?.cancel?.(); };
   });
 </script>
 
 <div class="sahne" role="dialog" aria-label={`${sehir.ad} otogarı`}>
   <div class="ust">
-    <strong>{kart?.simge} {sehir.otogarAdi}</strong>
-    <span>{BOY_AD[otogarBoyu(sehir)]} · {TIP_AD[otogarTipi(sehir)]} · {n} peron</span>
+    <div class="ad"><strong>{kart?.simge} {sehir.otogarAdi}</strong>
+    <span>{BOY_AD[otogarBoyu(sehir)]} · {TIP_AD[otogarTipi(sehir)]} · {n} peron</span></div>
     <button aria-label="Otogarı kapat" onclick={onKapat}>✕</button>
   </div>
   <div class="tuval" bind:this={kap}>
     <canvas bind:this={tuval} class:gizli={mod3d && !!r3d} aria-label="Otogar peronları" onpointerdown={pDown} onpointermove={pMove} onpointerup={pUp} onpointercancel={pUp} onwheel={teker}></canvas>
     <canvas bind:this={tuval3d} class:gizli={!mod3d} aria-label="Otogar 3D" onpointerdown={pDown} onpointermove={pMove} onpointerup={pUp} onpointercancel={pUp} onwheel={teker}></canvas>
     <button class="mod" aria-label={mod3d ? "2D görünüme geç" : "3D görünüme geç"} onclick={modDegis}>{mod3d ? "2D" : "3D"}{yukleniyor3d ? "…" : ""}</button>
+    <div class="bekleme" aria-label="Bekleme alanı">🅿️ Bekleme alanı: {benimBekleyen} otobüsün{bekleyenler.length > benimBekleyen ? ` · ${bekleyenler.length - benimBekleyen} rakip` : ""}</div>
     <div class="ipucu">{mod3d ? "Kaydır · iki parmakla yakınlaştır, çevir, eğ · çift dokun" : "İki parmakla yakınlaştır · çift dokun"}</div>
   </div>
   <div class="tablo" aria-label="Kalkış tablosu">
@@ -736,12 +761,14 @@
 <style>
   .sahne { position: fixed; inset: 0; z-index: 60; padding-top: env(safe-area-inset-top); background: #18181b; display: flex; flex-direction: column; }
   .ust { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: #111827; color: #f9fafb; font-size: 14px; }
-  .ust span { opacity: .75; font-size: 12px; flex: 1; }
+  .ust .ad { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .ust span { opacity: .75; font-size: 12px; }
   .ust button { width: 36px; height: 36px; padding: 0; font-size: 18px; }
   .tuval { flex: 1; position: relative; min-height: 0; overflow: hidden; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
   canvas.gizli { visibility: hidden; }
   .mod { position: absolute; left: 6px; top: 6px; width: 44px; height: 36px; padding: 0; font-weight: 800; z-index: 2; }
+  .bekleme { position: absolute; left: 56px; top: 10px; font-size: 12px; font-weight: 600; color: #fff; background: rgba(15,23,42,.72); padding: 4px 8px; border-radius: 8px; pointer-events: none; z-index: 2; }
   .ipucu { position: absolute; right: 6px; bottom: 4px; font-size: 10px; color: #fff; opacity: .55; pointer-events: none; }
   .tablo { background: #0b0b0b; color: #fbbf24; font-family: ui-monospace, monospace; font-size: 12px; padding: 4px 8px; max-height: 28%; overflow-y: auto; }
   .baslik { color: #f9fafb; font-weight: 700; letter-spacing: 2px; }

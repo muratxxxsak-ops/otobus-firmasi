@@ -41,6 +41,11 @@ describe("otogar planı", () => {
       for (const [k, c] of ornekler) {
         const p = otogarPlani(c, tip);
         expect(p.peronlar).toHaveLength(k);
+        expect(p.bekleme.yerler.length).toBeGreaterThanOrEqual(4);
+        for (const y of p.bekleme.yerler) {
+          expect(y.x > OTOBUS_EN && y.x < p.W - OTOBUS_EN && y.y - OTOBUS_BOY / 2 > 0).toBe(true);
+          for (const q of koseler(y, y.aci)) expect(p.binalar.some((b) => icinde(q, b)), `${tip} ${k}: bekleme yeri binada`).toBe(false);
+        }
         const govdeler = p.peronlar.map((x) => { const pk = parkYeri(x); return koseler(pk.merkez, pk.aci); });
         for (let i = 0; i < k; i++) {
           const ad = `${tip} ${k} peron ${i + 1}`;
@@ -63,6 +68,11 @@ describe("otogar planı", () => {
           for (const yol of [g, gm, cy]) for (let m = 0; m < yol.boy; m += 8) {
             const q = yolNoktasi(yol, m);
             expect(p.binalar.some((b) => icinde(q, b)), `${ad}: yol binadan geçiyor (${q.x.toFixed(0)},${q.y.toFixed(0)})`).toBe(false);
+          }
+          // Bekleme alanı (en üst şerit) gelen/giden otobüs yollarına ve binalara değmez
+          for (const yol of [g, gm, cy]) for (let m = 0; m < yol.boy; m += 8) {
+            const q = yolNoktasi(yol, m);
+            if (q.x > 0 && q.x < p.W) expect(q.y, `${ad}: yol bekleme alanından geçiyor`).toBeGreaterThan(p.bekleme.alan[2]!.y + OTOBUS_EN / 2);
           }
           const { kapi } = kapiNoktalari(pr);
           expect(Number.isFinite(kapi.x + kapi.y)).toBe(true);
