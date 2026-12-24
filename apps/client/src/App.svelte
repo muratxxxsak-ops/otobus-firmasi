@@ -739,7 +739,7 @@
   {/if}
 
   <section class="harita" class:kucuk={sekme !== "sefer"}>
-    <MapView {world} firmaId={benimId} secili={sekme === "sefer" ? duraklar : []} onSehir={sehreDokun} onOtogar={(id) => (otogarSehir = id)} takip={takipSefer} onTakipBitti={() => (takipSefer = "")} />
+    <MapView {world} firmaId={benimId} secili={sekme === "sefer" ? duraklar : []} onSehir={sehreDokun} onOtogar={(id) => (otogarSehir = id)} takip={takipSefer} onTakipBitti={() => (takipSefer = "")} durgun={!!otogarSehir} />
     {#if otogarSehir && world.sehirler[otogarSehir]}
       <OtogarSahnesi {world} sehirId={otogarSehir} firmaId={benimId} {surum} onKapat={() => (otogarSehir = "")} />
     {/if}

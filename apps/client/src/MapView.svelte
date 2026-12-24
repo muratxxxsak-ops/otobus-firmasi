@@ -3,9 +3,11 @@
   import "maplibre-gl/dist/maplibre-gl.css";
   import { cizgiNoktasi, firmaBasHarfleri, otogarDurumu, peronSayisi, rota, yolCizgileri, type Nokta, type World } from "@otobus/sim-core";
 
-  let { world, firmaId, secili = [], onSehir, onOtogar, takip = "", onTakipBitti }: {
+  let { world, firmaId, secili = [], onSehir, onOtogar, takip = "", onTakipBitti, durgun = false }: {
     world: World; firmaId: string; secili?: string[]; onSehir: (id: string) => void;
     onOtogar?: (id: string) => void; takip?: string; onTakipBitti?: () => void;
+    /** Harita bir sahnenin arkasında kalınca otobüsleri yeniden çizmez (pil ve akıcılık için). */
+    durgun?: boolean;
   } = $props();
   let yakinSehir = $state("");
 
@@ -458,12 +460,12 @@
       m.on("dragstart", () => onTakipBitti?.());
       m.on("click", (e) => { const id = enYakinSehir(e.point.x, e.point.y); if (id) onSehir(id); });
     });
-    const zamanlayici = setInterval(guncelle, 250);
+    const zamanlayici = setInterval(() => { if (!durgun) guncelle(); }, 250);
     // Otobüs noktaları ve takip kamerası her karede (en fazla ~30 kez/sn) yumuşakça yerine konur
     let kare = 0, sonKare = 0;
     const kareDongu = (an: number) => {
       kare = requestAnimationFrame(kareDongu);
-      if (!harita || !hazir || an - sonKare < 32 || document.hidden) return;
+      if (!harita || !hazir || durgun || an - sonKare < 32 || document.hidden) return;
       sonKare = an;
       kaymalariGuncelle();
       (harita.getSource("otobusler") as GeoJSONSource | undefined)?.setData(otobusVerisi());
