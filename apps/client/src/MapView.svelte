@@ -277,7 +277,7 @@
 
   async function stilGetir(): Promise<StyleSpecification> {
     try {
-      const r = await fetch(STIL_URL);
+      const r = await fetch(STIL_URL, { signal: AbortSignal.timeout(10000) });
       if (!r.ok) throw new Error(String(r.status));
       return turkcelestir((await r.json()) as StyleSpecification);
     } catch {
@@ -303,13 +303,23 @@
       m.touchZoomRotate.disableRotation();
       harita = m;
       (window as unknown as { __harita: maplibregl.Map }).__harita = m;
-      m.on("load", () => {
-        katmanlariEkle(m);
+      // "load" bütün karolar inince gelir; yavaş mobil ağda karolar takılırsa şehirler hiç çizilmiyordu.
+      // Stil hazır olur olmaz kendi katmanlarımızı ekleriz.
+      let eklendi = false;
+      const hazirla = () => {
+        if (eklendi || iptal) return;
+        try { katmanlariEkle(m); } catch { return; }
+        eklendi = true;
         hazir = true;
         (window as unknown as { __haritaHazir: boolean }).__haritaHazir = true;
         // Telif yazısı küçük "i" düğmesi olarak kalsın, haritayı kapatmasın
         kap.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
-      });
+      };
+      m.on("style.load", hazirla);
+      m.on("load", hazirla);
+      // Stil nesnesi kurucuda hemen yüklenmiş olabilir: o zaman olayı kaçırmamak için kısa aralıklarla dene
+      const stilHazirMi = () => (m as unknown as { style?: { _loaded?: boolean } }).style?._loaded === true;
+      const yokla = setInterval(() => { if (eklendi || iptal) clearInterval(yokla); else if (stilHazirMi()) hazirla(); }, 300);
       m.on("dragstart", () => onTakipBitti?.());
       m.on("click", (e) => { const id = enYakinSehir(e.point.x, e.point.y); if (id) onSehir(id); });
     });

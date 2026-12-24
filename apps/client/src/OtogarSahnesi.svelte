@@ -14,7 +14,7 @@
   const n = $derived(peronSayisi(sehir));
   const plan = $derived(otogarPlani(sehir));
   const BOY_AD = { kucuk: "Küçük otogar", orta: "Orta boy otogar", buyuk: "Büyük otogar", dev: "Dev terminal" } as const;
-  const TIP_AD = { duz: "düz peronlu", cift: "iki yanı peronlu", u: "U biçimli", halka: "avlulu", yay: "yay biçimli" } as const;
+  const TIP_AD = { duz: "düz peronlu", cift: "iki yanı peronlu", u: "U biçimli", halka: "avlulu", yay: "yay biçimli", yarimhalka: "yarım halka" } as const;
   const durum = $derived.by(() => { surum; return otogarDurumu(world, sehirId); });
   const tablo = $derived.by(() => { surum; return kalkisTablosu(world, sehirId, 6); });
   const firma = (id: string) => world.firmalar.find((f) => f.id === id);
@@ -177,6 +177,10 @@
   }
   /** Gidilecek yerde başka otobüs varsa true. Karşılıklı tıkanmada önce harekete başlayan geçer; uzun bekleyen de sonunda geçer. */
   const gorunur = (d: Duruş) => d.x > 0 && d.x < plan.W && d.y > 0 && d.y < plan.H;
+  /** b, a'nın burnunun önünde mi (a'nın gidiş yönüne göre). */
+  function onde(a: Duruş, b: Duruş): boolean {
+    return (b.x - a.x) * Math.cos(a.aci) + (b.y - a.y) * Math.sin(a.aci) > 0;
+  }
   function onuKapali(g: Gorsel, hepsi: Gorsel[]): boolean {
     if (g.bekleme > 30) return false;
     const ileri = durus(g, 6 + g.v * 0.5);
@@ -195,6 +199,11 @@
           if (x === g || x.faz === "park" || carpisir(simdi, durus(x))) continue;
           // Çıkmayı bekleyen otobüs sıranın en sonuna geçer (yoldakilere öncelik)
           if ([0, 30, 60, 90, 120, 160, 200, 250, 300].some((ileri) => carpisir(d, durus(x, ileri)))) { g.sira = siraSayac++; return true; }
+          // Geri manevradaki otobüsün ardından gideceği çıkış yolu da hesaba katılır
+          if (x.faz === "geri") {
+            const cy = cikisYolu(plan, x.pr);
+            for (let k = 0; k <= Math.min(cy.boy, 200); k += 25) if (carpisir(d, yolNoktasi(cy, k))) { g.sira = siraSayac++; return true; }
+          }
         }
       }
     }
@@ -204,7 +213,15 @@
       if (x.faz === "park" && !(g.faz === "geliyor" && x.pr.no === g.pr.no)) continue;
       const xs = durus(x);
       // Zaten iç içeyse (aynı anda girişe gelenler): sonra gelen, öndeki açılana kadar bekler
-      if (carpisir(simdi, xs)) { if (x.faz !== "park" && x.sira < g.sira) return true; continue; }
+      if (carpisir(simdi, xs)) {
+        if (x.faz === "park") continue;
+        // Öndeki ilerleyip açılır, arkadaki bekler; ikisi de birbirinin önündeyse önce gelen gider
+        const xOnumde = g.faz !== "geri" && onde(simdi, xs), benOnunde = x.faz !== "geri" && onde(xs, simdi);
+        if (xOnumde && !benOnunde) return true;
+        if (benOnunde && !xOnumde) continue;
+        if (x.sira < g.sira) return true;
+        continue;
+      }
       // Geri manevradaki otobüsün kalan yolu ona ayrılmıştır: diğerleri o alana girmez
       if (x.faz === "geri" && g.faz !== "geri" && x.yol && x.m > 0 && x.m < x.yol.boy) {
         let ayrili = false;
@@ -213,7 +230,13 @@
       }
       if (!carpisir(ileri, xs)) continue;
       const karsilikli = x.faz !== "park" && carpisir(durus(x, 6 + x.v * 0.5), simdi);
-      if (karsilikli && g.sira < x.sira) continue;
+      if (karsilikli) {
+        // Karşılıklı kilitte öndeki gider (arkadaki onun içinden geçmesin); kafa kafaya ise önce gelen
+        const xOnumde = g.faz !== "geri" && onde(simdi, xs), benOnunde = x.faz !== "geri" && onde(xs, simdi);
+        if (benOnunde && !xOnumde) continue;
+        if (xOnumde && !benOnunde) return true;
+        if (g.sira < x.sira) continue;
+      }
       return true;
     }
     return false;
@@ -587,6 +610,23 @@
         c.fillStyle = "#e5e7eb"; c.beginPath(); c.arc(mx, my, 3, 0, Math.PI * 2); c.fill();
         c.fillStyle = "#64748b"; c.beginPath(); c.arc(mx, my, 1.4, 0, Math.PI * 2); c.fill();
       } else if (su.tur === "taksi") arabaCiz(c, su.x, su.y, su.aci ?? 0, "#facc15", true);
+      else if (su.tur === "otopark") {
+        c.fillStyle = "#4b4e55"; c.fillRect(su.x - su.r, su.y - su.r * 0.55, su.r * 2, su.r * 1.1);
+        c.strokeStyle = "rgba(255,255,255,.5)"; c.lineWidth = 0.6; c.beginPath();
+        for (let x = su.x - su.r + 8; x < su.x + su.r; x += 8) { c.moveTo(x, su.y - su.r * 0.55); c.lineTo(x, su.y - 4); c.moveTo(x, su.y + 4); c.lineTo(x, su.y + su.r * 0.55); }
+        c.stroke();
+        const renk = ["#e5e7eb", "#111827", "#dc2626", "#2563eb", "#9ca3af", "#facc15"];
+        let i = 0;
+        for (let x = su.x - su.r + 12; x < su.x + su.r; x += 8) for (const yy of [su.y - su.r * 0.3, su.y + su.r * 0.3]) { if ((i++ * 7) % 5 < 3) { c.fillStyle = renk[i % renk.length]!; c.fillRect(x - 3, yy - 6, 6, 12); } }
+      } else if (su.tur === "kubbe") {
+        const r = su.r;
+        c.fillStyle = "#d6d3cb"; c.beginPath(); c.arc(su.x, su.y, r * 1.25, 0, Math.PI * 2); c.fill();
+        c.fillStyle = "#94a3b8"; c.beginPath(); c.arc(su.x, su.y, r, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = "#e2e8f0"; c.lineWidth = 0.8; c.beginPath();
+        for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; c.moveTo(su.x, su.y); c.lineTo(su.x + Math.cos(a) * r, su.y + Math.sin(a) * r); }
+        for (const f of [0.35, 0.7]) { c.moveTo(su.x + r * f, su.y); c.arc(su.x, su.y, r * f, 0, Math.PI * 2); }
+        c.stroke();
+      }
     }
     // Kaldırım
     for (const k of plan.kaldirimlar) {
@@ -621,8 +661,8 @@
     // Bina çatısı
     for (const b of plan.binalar) {
       c.save(); c.translate(3, 4); cokgen(c, b); c.fillStyle = "rgba(0,0,0,.28)"; c.fill(); c.restore();
-      cokgen(c, b); c.fillStyle = "#dedad2"; c.fill();
-      c.save(); cokgen(c, b); c.clip(); c.strokeStyle = "#c9c3b8"; c.lineWidth = 14; c.stroke(); c.restore();
+      cokgen(c, b); c.fillStyle = plan.catiRenk ?? "#dedad2"; c.fill();
+      c.save(); cokgen(c, b); c.clip(); c.strokeStyle = plan.catiRenk ? "rgba(0,0,0,.12)" : "#c9c3b8"; c.lineWidth = 14; c.stroke(); c.restore();
       cokgen(c, b); c.strokeStyle = "#8b857c"; c.lineWidth = 2; c.stroke();
     }
     for (const q of catiSusleri) {

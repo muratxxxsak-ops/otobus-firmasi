@@ -624,7 +624,7 @@ test("otogarda otobüs yoldan gelip perona yanaşır, yolcular biner, geri manev
   await page.evaluate(() => localStorage.setItem("otobus-otogar-3d", "0"));
   await page.getByRole("button", { name: /Konya otogarı/ }).click();
   const sahne = page.getByRole("dialog", { name: "Konya otogarı" });
-  await expect(sahne).toContainText("U biçimli");
+  await expect(sahne).toContainText("yarım halka");
   expect(await page.evaluate(() => (window as any).__otogar.gorseller().length)).toBe(0);
   // Sahne açıkken oyunu hızlandır (hız düğmeleri sahnenin altında kalıyor); 2x: yavaş makinede de yolcular binmeye yetişsin
   await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>(".hizlar button")].find((b) => b.textContent === "2x")!.click());

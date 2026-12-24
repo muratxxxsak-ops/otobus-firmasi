@@ -670,7 +670,7 @@
   {#if ben && ben.kasa < 0}
     <button class="kasa-uyari" onclick={() => (sekme = "kasa")}>⚠️ Kasa eksi! {ben.eksiDk !== undefined ? `${Math.max(0, Math.ceil((ben.eksiDk + balance.iflas.sureDk - world.dakika) / 60))} oyun saati` : "1 oyun günü"} içinde düzelmezse banka önce kredi verir, yetmezse otobüs satar. Dokun: Kasa</button>
   {/if}
-  {#if ben && otobuslerim.length === 0 && personelim.length > 0 && ben.kasa >= 0}
+  {#if ben && otobuslerim.length === 0 && personelim.length > 0 && ben.kasa >= 0 && world.dakika >= 1440}
     <button class="kasa-uyari" onclick={() => (sekme = "personel")}>⚠️ Otobüsün yok ama {personelim.length} çalışanın maaş alıyor (günde {personelim.reduce((s, p) => s + p.maas, 0).toLocaleString("tr-TR")} ₺). Gerekmeyenleri çıkar ya da otobüs al. Parası yetmezse banka gün başında kredili otobüs verir.</button>
   {/if}
   {#if kodGoster && oda}

@@ -27,14 +27,14 @@ function cakisir(a: PlanNokta[], b: PlanNokta[]): boolean {
 describe("otogar planı", () => {
   const w = createWorld(1);
   const sehirler = Object.values(w.sehirler);
-  it("tanınmış otogarlar kendi biçiminde: Konya U, Ankara iki yanlı, İstanbul avlulu halka", () => {
-    expect(otogarTipi(w.sehirler["42"]!)).toBe("u");
+  it("tanınmış otogarlar kendi biçiminde: Konya yarım halka, Ankara iki yanlı, İstanbul avlulu halka", () => {
+    expect(otogarTipi(w.sehirler["42"]!)).toBe("yarimhalka");
     expect(otogarTipi((w.sehirler["6"] ?? w.sehirler["06"])!)).toBe("cift");
     expect(otogarTipi(w.sehirler["34"]!)).toBe("halka");
-    expect(new Set(sehirler.map((c) => otogarTipi(c))).size).toBe(5);
+    expect(new Set(sehirler.map((c) => otogarTipi(c))).size).toBe(6);
   });
 
-  for (const tip of ["duz", "cift", "u", "halka", "yay"] as OtogarTipi[]) {
+  for (const tip of ["duz", "cift", "u", "halka", "yay", "yarimhalka"] as OtogarTipi[]) {
     it(`${tip}: her peron sayısında otobüsler sığar, çakışmaz, yollar ekrandan gelip perona varır`, () => {
       const ornekler = new Map<number, (typeof sehirler)[number]>();
       for (const c of sehirler) ornekler.set(peronSayisi(c), c);

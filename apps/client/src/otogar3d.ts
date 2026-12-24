@@ -139,7 +139,9 @@ export class Otogar3D {
     const cephe = this.cephe;
     for (const b of p.binalar) {
       s.add(zemin(b, 0, 34, cephe));
-      s.add(zemin(b, 34, 3, "#e7e5e4"));
+      s.add(zemin(b, 34, 3, p.catiRenk ?? "#e7e5e4"));
+      // Çatı saçağının altında açık renk alın bandı
+      s.add(zemin(b, 26, 8, "#f1ede4"));
     }
     // Çatıda kırmızı yazılı tabela
     const t = p.tabela;
@@ -170,6 +172,33 @@ export class Otogar3D {
       else if (su.tur === "havuz") {
         const h = new THREE.Mesh(new THREE.CylinderGeometry(su.r, su.r, 1.2, 32), new THREE.MeshPhongMaterial({ color: 0x7dd3fc, shininess: 120 }));
         h.position.set(su.x, 0.8, su.y); s.add(h);
+      } else if (su.tur === "otopark") {
+        s.add(zemin([{ x: su.x - su.r, y: su.y - su.r * 0.55 }, { x: su.x + su.r, y: su.y - su.r * 0.55 }, { x: su.x + su.r, y: su.y + su.r * 0.55 }, { x: su.x - su.r, y: su.y + su.r * 0.55 }], 0.5, 0.2, "#4b4e55"));
+        const renk = [0xe5e7eb, 0x111827, 0xdc2626, 0x2563eb, 0x9ca3af, 0xfacc15];
+        let i = 0;
+        for (let x = su.x - su.r + 12; x < su.x + su.r; x += 8) for (const yy of [su.y - su.r * 0.3, su.y + su.r * 0.3]) {
+          if ((i++ * 7) % 5 >= 3) continue;
+          const a = new THREE.Mesh(new THREE.BoxGeometry(6, 5, 13), new THREE.MeshLambertMaterial({ color: renk[i % renk.length] }));
+          a.position.set(x, 3, yy); a.castShadow = true; s.add(a);
+        }
+      } else if (su.tur === "kubbe") {
+        // Camlı kubbeli rotunda (Konya terminalinin ortası)
+        const r = su.r, g = new THREE.Group();
+        const govde = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.2, r * 1.25, 26, 40), new THREE.MeshLambertMaterial({ color: 0xd6d3cb }));
+        govde.position.y = 13;
+        const bant = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.21, r * 1.21, 6, 40), new THREE.MeshPhongMaterial({ color: 0x334155, shininess: 90 }));
+        bant.position.y = 18;
+        const kubbe = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshPhongMaterial({ color: 0x94a3b8, shininess: 120, specular: 0xffffff, transparent: true, opacity: 0.85 }));
+        kubbe.position.y = 26;
+        const kaburga = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+        for (let i = 0; i < 12; i++) {
+          const k = new THREE.Mesh(new THREE.TorusGeometry(r * 1.002, 0.35, 4, 24, Math.PI / 2), kaburga);
+          k.rotation.set(0, (i / 12) * Math.PI * 2, Math.PI / 2); k.position.y = 26; g.add(k);
+        }
+        const tepe = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 8, 12), new THREE.MeshLambertMaterial({ color: 0xe2e8f0 })); tepe.position.y = 26 + r + 2;
+        g.add(govde, bant, kubbe, tepe);
+        g.traverse((o) => (o.castShadow = true));
+        g.position.set(su.x, 0, su.y); s.add(g);
       } else if (su.tur === "cami") {
         const r = su.r, tas = new THREE.MeshLambertMaterial({ color: 0xd6d3cb }), kursun = new THREE.MeshLambertMaterial({ color: 0x8aa0ad });
         const g = new THREE.Group();

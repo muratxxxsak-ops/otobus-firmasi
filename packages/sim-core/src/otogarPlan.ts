@@ -6,7 +6,7 @@
 import type { City } from "@otobus/data";
 import { otogarBoyu, peronSayisi } from "./kimlik.js";
 
-export type OtogarTipi = "duz" | "cift" | "u" | "halka" | "yay";
+export type OtogarTipi = "duz" | "cift" | "u" | "halka" | "yay" | "yarimhalka";
 export interface PlanNokta { x: number; y: number }
 export interface PeronYeri {
   no: number;
@@ -25,7 +25,7 @@ export interface PlanRota {
   /** Avludan ekran dışına çıkış. */
   cikis: PlanNokta[];
 }
-export interface Sus { tur: "agac" | "cami" | "havuz" | "taksi" | "otopark"; x: number; y: number; r: number; aci?: number }
+export interface Sus { tur: "agac" | "cami" | "havuz" | "taksi" | "otopark" | "kubbe"; x: number; y: number; r: number; aci?: number }
 export interface OtogarPlani {
   tip: OtogarTipi;
   W: number;
@@ -43,6 +43,8 @@ export interface OtogarPlani {
   /** Yolcuların girip çıktığı bina kapıları. */
   kapilar: PlanNokta[];
   susler: Sus[];
+  /** Çatı rengi (ör. Konya'nın kırmızı çatısı); yoksa açık gri. */
+  catiRenk?: string;
   /** Çatıdaki otogar adı yazısı. */
   tabela: PlanNokta & { aci: number; boy: number };
 }
@@ -55,7 +57,7 @@ const SERIT = L * 1.9; // kaldırımdan şeride uzaklık
 const KALDIRIM = 12;
 const YOL_GEN = 34;
 
-const ONCELIK: Record<string, OtogarTipi> = { "34": "halka", "06": "cift", "42": "u", "35": "yay", "16": "u", "01": "cift", "07": "yay", "27": "u" };
+const ONCELIK: Record<string, OtogarTipi> = { "34": "halka", "06": "cift", "42": "yarimhalka", "35": "yay", "16": "u", "01": "cift", "07": "yay", "27": "u" };
 
 function hash(s: string): number {
   let h = 2166136261;
@@ -270,10 +272,56 @@ function yay(k: number): OtogarPlani {
   };
 }
 
+function yarimhalka(k: number): OtogarPlani {
+  // Konya Şehirlerarası Terminali: kırmızı çatılı yarım halka bina, peronlar dış (dışbükey) yüzde
+  // yelpaze gibi dizilir; ortada camlı kubbeli rotunda, kuzeyinde süs havuzları ve otopark.
+  const a0 = Math.PI * 0.04, a1 = Math.PI * 0.96;
+  const R = Math.max(150, (k * P) / (a1 - a0) + 4);
+  const Rd = R - KALDIRIM, Ri = Rd - 46;
+  const rs = R + SERIT;
+  const W = 2 * (rs + 64);
+  const cx = W / 2, cy = 170;
+  const H = cy + rs + 70 + YOL_GEN;
+  const yol = yolEkle(H);
+  const yayN = (r: number, a: number, b: number, adet = 28) => Array.from({ length: adet + 1 }, (_, i) => { const t = a + ((b - a) * i) / adet; return n(cx + Math.cos(t) * r, cy + Math.sin(t) * r); });
+  const adim = P / R;
+  const bas = (a0 + a1) / 2 - (adim * k) / 2;
+  const peronlar: PeronYeri[] = [];
+  // Batıdan doğuya numaralanır (şerit de batıdan girip güneyden dolaşır)
+  for (let i = k - 1; i >= 0; i--) {
+    const a = bas + adim * (i + 0.5);
+    peronlar.push({ no: 0, c: n(cx + Math.cos(a) * R, cy + Math.sin(a) * R), n: n(Math.cos(a), Math.sin(a)), rota: 0 });
+  }
+  const ba = Math.min(a0, bas - 0.06), bb = Math.max(a1, bas + adim * k + 0.06);
+  const alt = yol.y + 8;
+  // Şerit yarım halkanın kuzey uçlarından biraz yukarıda başlar: otobüs batıdaki ayrı bir
+  // koridordan kuzeye çıkıp geniş bir dönüşle şeride girer (iç içe geçen saç tokası olmasın).
+  const serit = yayN(rs, Math.PI + 0.3, -0.3, 40);
+  const ilk = serit[0]!, son = serit[serit.length - 1]!;
+  const gx = cx - rs - 32, cxk = cx + rs + 32;
+  return {
+    tip: "yarimhalka", W, H, yol, peronlar, catiRenk: "#c8442f",
+    binalar: [[...yayN(Rd, ba - 0.03, bb + 0.03), ...yayN(Ri, bb + 0.03, ba - 0.03)]],
+    kaldirimlar: [[...yayN(R, ba, bb), ...yayN(Rd, bb, ba)]],
+    avlular: [[n(14, cy - 30), n(W - 14, cy - 30), n(W - 14, yol.y - YOL_GEN / 2), n(14, yol.y - YOL_GEN / 2), n(14, cy - 30), ...yayN(R, Math.PI + 0.25, -0.25).reverse()]],
+    rotalar: [{ giris: [n(-70, alt), n(gx - 24, alt), n(gx, alt - 24), n(gx, ilk.y - 6), n(gx + 14, ilk.y - 24)], serit, cikis: [n(cxk - 14, son.y - 24), n(cxk, son.y - 6), n(cxk, alt - 24), n(cxk + 24, alt), n(W + 70, alt)] }],
+    kapilar: [0.25, 0.4, 0.5, 0.6, 0.75].map((t) => { const a = ba + (bb - ba) * t; return n(cx + Math.cos(a) * Rd, cy + Math.sin(a) * Rd); }),
+    susler: [
+      { tur: "kubbe", x: cx, y: cy + Ri * 0.12, r: Math.min(44, Ri * 0.5) },
+      { tur: "havuz", x: cx - 22, y: 52, r: 16 }, { tur: "havuz", x: cx + 22, y: 52, r: 16 },
+      { tur: "otopark", x: cx - 120, y: 70, r: 50 }, { tur: "otopark", x: cx + 120, y: 70, r: 50 },
+      ...[-1, 1].flatMap((sg) => [0, 1, 2].map((i) => ({ tur: "agac" as const, x: cx + sg * (60 + i * 26), y: 22, r: 9 }))),
+      ...[-1, 1].map((sg) => ({ tur: "agac" as const, x: cx + sg * 32, y: 100, r: 8 })),
+      { tur: "taksi", x: cx - 40, y: cy - 52, r: 0, aci: 0 }, { tur: "taksi", x: cx - 22, y: cy - 52, r: 0, aci: 0 }, { tur: "taksi", x: cx + 30, y: cy - 52, r: 0, aci: 0 },
+    ],
+    tabela: { x: cx, y: cy + (Rd + Ri) / 2, aci: 0, boy: 15 },
+  };
+}
+
 /** Şehrin otogar planı (peron sayısı ve tipi şehre göre). */
 export function otogarPlani(c: City, tip: OtogarTipi = otogarTipi(c)): OtogarPlani {
   const k = peronSayisi(c);
-  const p = tip === "duz" ? duz(k) : tip === "cift" ? cift(k) : tip === "u" ? u(k) : tip === "halka" ? halka(k) : yay(k);
+  const p = tip === "duz" ? duz(k) : tip === "cift" ? cift(k) : tip === "u" ? u(k) : tip === "halka" ? halka(k) : tip === "yarimhalka" ? yarimhalka(k) : yay(k);
   p.peronlar.forEach((x, i) => (x.no = i + 1));
   return p;
 }
