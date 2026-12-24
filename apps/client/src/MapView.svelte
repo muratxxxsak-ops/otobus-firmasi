@@ -62,19 +62,56 @@
     return { type: "FeatureCollection", features: hatlar };
   }
 
+  // ------------------------------------------------------------ süzülerek hareket
+  // Oyun saniyede bir adım atar; otobüs o adımda bir anda ileri sıçrıyordu. Her otobüsün yol üzerindeki
+  // oranını iki adım arasında zamanla yumuşakça ilerletiriz (canlı konum gibi). Gösterilen konum bir adım geride kalır.
+  type Kayma = { seg: number; p0: number; p1: number; t0: number; sure: number; sonDegisim: number };
+  const kaymalar = new Map<string, Kayma>();
+  const simdi = () => performance.now();
+  function hamOran(t: World["seferler"][number]): number {
+    return Math.min(1, t.segmentIlerlemeKm / (t.segmentKm[t.segment] || 1));
+  }
+  function kaymaOrani(k: Kayma, an = simdi()): number {
+    const u = Math.min(1, (an - k.t0) / k.sure);
+    return k.p0 + (k.p1 - k.p0) * u;
+  }
+  /** Her guncelle çağrısında yeni hedef oranları kaydeder. */
+  function kaymalariGuncelle() {
+    const an = simdi();
+    const yolda = new Set<string>();
+    for (const t of world.seferler) {
+      if (t.durum !== "yolda") continue;
+      yolda.add(t.id);
+      const p = hamOran(t);
+      const k = kaymalar.get(t.id);
+      if (!k || k.seg !== t.segment || p < k.p1 - 1e-9) { kaymalar.set(t.id, { seg: t.segment, p0: p, p1: p, t0: an, sure: 1000, sonDegisim: an }); continue; }
+      if (p === k.p1) continue;
+      // İki adım arası süre ölçülür (1x'te 1 sn, 4x'te 250 ms, çok oyunculuda değişken)
+      const aralik = Math.max(150, Math.min(2000, an - k.sonDegisim));
+      k.p0 = kaymaOrani(k, an); k.p1 = p; k.t0 = an; k.sure = aralik; k.sonDegisim = an;
+    }
+    for (const id of [...kaymalar.keys()]) if (!yolda.has(id)) kaymalar.delete(id);
+  }
+  function gorunenOran(t: World["seferler"][number], an = simdi()): number {
+    const k = kaymalar.get(t.id);
+    return k && k.seg === t.segment ? kaymaOrani(k, an) : hamOran(t);
+  }
+  function gorunenNokta(t: World["seferler"][number], an = simdi()): Nokta {
+    const a = world.sehirler[t.duraklar[t.segment]!]!;
+    const b = world.sehirler[t.duraklar[Math.min(t.segment + 1, t.duraklar.length - 1)]!]!;
+    return cizgiNoktasi(rota(a, b).cizgi, gorunenOran(t, an));
+  }
+
   function otobusVerisi(): GeoJSON.FeatureCollection {
     const out: GeoJSON.Feature[] = [];
     for (const t of world.seferler) {
       if (t.durum !== "yolda") continue;
-      const a = world.sehirler[t.duraklar[t.segment]!]!;
-      const b = world.sehirler[t.duraklar[Math.min(t.segment + 1, t.duraklar.length - 1)]!]!;
-      const p = Math.min(1, t.segmentIlerlemeKm / (t.segmentKm[t.segment] || 1));
       const f = world.firmalar.find((x) => x.id === t.firmaId);
       out.push({
         type: "Feature",
         properties: { benim: t.firmaId === firmaId, sefer: t.id, renk: f?.kimlik?.renk ?? "#94a3b8", serit: f?.kimlik?.serit ?? "#ffffff" },
         // Otobüs, bu aradaki gerçek yol çizgisi üzerinde aldığı yol oranında ilerler.
-        geometry: { type: "Point", coordinates: cizgiNoktasi(rota(a, b).cizgi, p) },
+        geometry: { type: "Point", coordinates: gorunenNokta(t) },
       });
     }
     return { type: "FeatureCollection", features: out };
@@ -89,7 +126,7 @@
       const a = world.sehirler[t.duraklar[t.segment]!]!;
       const b = world.sehirler[t.duraklar[Math.min(t.segment + 1, t.duraklar.length - 1)]!]!;
       const km = t.segmentKm[t.segment] || 1;
-      const p = Math.min(1, t.segmentIlerlemeKm / km);
+      const p = gorunenOran(t);
       if (p <= 0) continue;
       const cizgi = rota(a, b).cizgi;
       const f = world.firmalar.find((x) => x.id === t.firmaId);
@@ -313,7 +350,7 @@
       sonHatAnahtari = hatAnahtari;
       (harita.getSource("hatlar") as GeoJSONSource | undefined)?.setData(hatVerisi());
     }
-    (harita.getSource("otobusler") as GeoJSONSource | undefined)?.setData(otobusVerisi());
+    kaymalariGuncelle();
     (harita.getSource("izler") as GeoJSONSource | undefined)?.setData(izVerisi());
     const z = harita.getZoom();
     if (z >= 12.5) (harita.getSource("peronlar") as GeoJSONSource | undefined)?.setData(peronVerisi());
@@ -328,9 +365,7 @@
     if (takip) {
       const t = world.seferler.find((x) => x.id === takip);
       if (!t || t.durum !== "yolda") { onTakipBitti?.(); return; }
-      const a = world.sehirler[t.duraklar[t.segment]!]!, b = world.sehirler[t.duraklar[Math.min(t.segment + 1, t.duraklar.length - 1)]!]!;
-      const p = cizgiNoktasi(rota(a, b).cizgi, Math.min(1, t.segmentIlerlemeKm / (t.segmentKm[t.segment] || 1)));
-      harita.jumpTo({ center: p as [number, number], zoom: Math.max(z, 9) });
+      if (harita.getZoom() < 9) harita.setZoom(9);
     }
   }
 
@@ -419,10 +454,24 @@
       m.on("click", (e) => { const id = enYakinSehir(e.point.x, e.point.y); if (id) onSehir(id); });
     });
     const zamanlayici = setInterval(guncelle, 250);
+    // Otobüs noktaları ve takip kamerası her karede (en fazla ~30 kez/sn) yumuşakça yerine konur
+    let kare = 0, sonKare = 0;
+    const kareDongu = (an: number) => {
+      kare = requestAnimationFrame(kareDongu);
+      if (!harita || !hazir || an - sonKare < 32 || document.hidden) return;
+      sonKare = an;
+      kaymalariGuncelle();
+      (harita.getSource("otobusler") as GeoJSONSource | undefined)?.setData(otobusVerisi());
+      if (takip) {
+        const t = world.seferler.find((x) => x.id === takip);
+        if (t && t.durum === "yolda") harita.jumpTo({ center: gorunenNokta(t) as [number, number] });
+      }
+    };
+    kare = requestAnimationFrame(kareDongu);
     // Panel büyüyüp harita küçülünce harita kendini yeni boyuta uydurur
     const boyut = new ResizeObserver(() => harita?.resize());
     boyut.observe(kap);
-    return () => { iptal = true; clearInterval(zamanlayici); boyut.disconnect(); harita?.remove(); harita = null; };
+    return () => { iptal = true; clearInterval(zamanlayici); cancelAnimationFrame(kare); boyut.disconnect(); harita?.remove(); harita = null; };
   });
 
   // Seçim değişince hemen çiz
