@@ -32,7 +32,7 @@ const AYAR: Record<OyuncuTipi, {
   acemi: { maxOtobus: 81, yedek: 0, isabet: 0.2, aday: 30, ikinciEl: false, hostes: false, fiyatSavasi: false, bakimEsik: 0, transfer: false },
 };
 
-const BOT_ADLARI = [
+export const BOT_ADLARI = [
   "Anadolu Ekspres", "Kervan Turizm", "Mavi Yol", "Yıldız Seyahat", "Hilal Turizm", "Doğu Yıldızı", "Ege Ekspres", "Karadeniz Hattı",
   "Toros Turizm", "Marmara Seyahat", "Kuzey Yolu", "Güney Ekspres", "Akdeniz Turizm", "Bozkır Seyahat", "Çınar Turizm", "Lale Ekspres",
   "Sultan Turizm", "Kartal Seyahat", "Gökkuşağı Turizm", "Pamuk Ekspres", "Zümrüt Yolu", "Sedir Turizm", "Bereket Seyahat", "Simit Ekspres",

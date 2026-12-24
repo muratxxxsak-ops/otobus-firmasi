@@ -6,6 +6,7 @@
   } from "@otobus/sim-core";
   import Logo from "./Logo.svelte";
   import { anons, anonsSuruyor, ayarOku, ortamSesi, saatMetni, ses } from "./ses";
+  import { ANONS, type Parca } from "./anonsParca";
 
   let { world, sehirId, firmaId, surum, onKapat }: { world: World; sehirId: string; firmaId: string; surum: number; onKapat: () => void } = $props();
 
@@ -81,7 +82,7 @@
   /** Test için: sahne açıldığından beri görülen otobüs fazları (kısa süren fazlar da kaçmasın). */
   const gorulenFazlar = new Set<Faz>();
   const anonsYapildi = new Set<string>();
-  let anonsKuyrugu: string[] = [];
+  let anonsKuyrugu: Parca[][] = [];
   let sonAnons = 0;
   let ilkDurum = true;
 
@@ -163,7 +164,7 @@
         const sefer = world.seferler.find((x) => x.id === o.seferId);
         const nereden = sefer ? world.sehirler[sefer.duraklar[0]!]?.ad : undefined;
         if (fg && nereden) {
-          const metin = `${fg.ad} firmasının ${nereden} seferi, ${o.peron} numaralı perona yanaşmıştır.`;
+          const metin = ANONS.yanasti(fg.ad, nereden, o.peron);
           if (o.firmaId === firmaId) anonsKuyrugu.unshift(metin); else anonsKuyrugu.push(metin);
           anonsKuyrugu = anonsKuyrugu.slice(0, 3);
         }
@@ -176,12 +177,12 @@
       const benim = o.firmaId === firmaId;
       if (o.dk <= 10 && !anonsYapildi.has(o.seferId)) {
         anonsYapildi.add(o.seferId);
-        const metin = `Sayın yolcularımız, ${f.ad} firmasının saat ${saatMetni(o.saat)} ${sehir.ad} ${nereye} seferi, ${o.peron} numaralı perondan kalkacaktır. ${nereye} yolcularımızın ${o.peron} numaralı perona gelmeleri rica olunur.`;
+        const metin = ANONS.kalkis(f.ad, o.saat, nereye, o.peron);
         if (benim) anonsKuyrugu.unshift(metin); else anonsKuyrugu.push(metin);
         anonsKuyrugu = anonsKuyrugu.slice(0, 3);
       } else if (benim && o.dk <= 2 && !anonsYapildi.has(o.seferId + ":son")) {
         anonsYapildi.add(o.seferId + ":son");
-        anonsKuyrugu.unshift(`Son çağrı. ${f.ad} ${nereye} seferi, ${o.peron} numaralı perondan hareket etmek üzeredir.`);
+        anonsKuyrugu.unshift(ANONS.sonCagri(f.ad, nereye, o.peron));
         anonsKuyrugu = anonsKuyrugu.slice(0, 3);
       }
     }

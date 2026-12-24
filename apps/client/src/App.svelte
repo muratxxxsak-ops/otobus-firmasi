@@ -11,6 +11,7 @@
   import Logo from "./Logo.svelte";
   import Grafik from "./Grafik.svelte";
   import { anons, ayarOku, ayarYaz, saatMetni, ses, sesiAc, type Ayarlar } from "./ses";
+  import { ANONS } from "./anonsParca";
   import { SEHIR_KARTLARI } from "@otobus/data";
   import { bugunkuOdulHakki, DESENLER, FIRMA_RENKLERI, LOGO_SEKILLERI, SERIT_RENKLERI, firmaBasHarfleri, IK_VARSAYILAN, OTO_KARAR_ADLARI, OTO_KARAR_SECENEKLERI, type OtoKararTuru } from "@otobus/sim-core";
   import { kaydet, kayitDurumu, sil, yedekDinle, yedekler, yedekYukle, yukle, type YedekBilgisi } from "./save";
@@ -517,7 +518,7 @@
     takipSefer = id; otogarSehir = "";
     const t = world?.seferler.find((x) => x.id === id);
     const f = world?.firmalar.find((x) => x.id === t?.firmaId);
-    if (t && f && world) anons(`Değerli yolcularımız, ${f.ad} firmasının ${world.sehirler[t.duraklar[t.duraklar.length - 1]!]?.ad} seferine hoş geldiniz. Kemerlerinizi takmayı unutmayınız. İyi yolculuklar dileriz.`);
+    if (t && f && world) { const son = world.sehirler[t.duraklar[t.duraklar.length - 1]!]?.ad; if (son) anons(ANONS.hosgeldiniz(son)); }
   }
   // Takip edilen otobüste mola ve varış anonsu
   let takipOlay = 0, takipSegment = 0;
@@ -526,12 +527,12 @@
     const t = takipSefer ? world?.seferler.find((x) => x.id === takipSefer) : undefined;
     if (!t || !world) { takipOlay = -1; return; }
     if (takipOlay < 0) { takipOlay = t.olaylar.length; takipSegment = t.segment; return; }
-    for (const o of t.olaylar.slice(takipOlay)) if (o.tur === "mola") anons("Sayın yolcularımız, otobüsümüz kısa bir mola verecektir. Lütfen mola süresine dikkat ediniz.");
+    for (const o of t.olaylar.slice(takipOlay)) if (o.tur === "mola") anons(ANONS.mola());
     takipOlay = t.olaylar.length;
     if (t.segment !== takipSegment) {
       takipSegment = t.segment;
       const c = world.sehirler[t.duraklar[t.segment]!];
-      if (c) anons(`${c.ad} otogarına vardık. ${t.segment >= t.duraklar.length - 1 ? "Yolculuğumuz sona erdi, bizi tercih ettiğiniz için teşekkür ederiz." : "İnecek yolcularımız lütfen eşyalarını unutmasın."}`);
+      if (c) anons(ANONS.vardik(c.ad, t.segment >= t.duraklar.length - 1));
     }
   });
   // Şehir kartları: bir şehre ilk sefer ulaşınca kartı açılır
@@ -1344,9 +1345,9 @@
             </select>
           </label>
           <label class="satir"><input type="checkbox" checked={ayarlar.pil} onchange={(e) => ayarDegis({ pil: (e.currentTarget as HTMLInputElement).checked })} /> Pil tasarrufu (daha az kare)</label>
-          <button onclick={() => { sesiAc(); anons(`Sayın yolcularımız, ${ben?.ad ?? "firmamızın"} saat ${saatMetni(world!.dakika + 60)} seferi 3 numaralı perondan kalkmak üzeredir.`); }}>🔊 Anonsu dene</button>
+          <button onclick={() => { sesiAc(); anons(ANONS.kalkis(ben?.ad ?? "", world!.dakika + 60, "Ankara", 3)); }}>🔊 Anonsu dene</button>
         </div>
-        <p class="ipucu">Sesler telefonda üretilir, anonslar telefonun Türkçe sesli okumasıyla yapılır. iPhone sessiz moddaysa ses çıkmaz.</p>
+        <p class="ipucu">Anonslar hazır seslendirilmiş kayıtlardan çalınır. iPhone sessiz moddaysa ses çıkmaz.</p>
       {:else}
       <h3>Menü</h3>
       <p class="surum">Sürüm: {SURUM}</p>

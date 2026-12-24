@@ -1,6 +1,7 @@
 import { Howl } from "howler";
+import type { Parca } from "./anonsParca";
 // Sesler ve anonslar. Ses dosyası yok: sesler Web Audio ile anında üretilir (telif sorunu yok),
-// anonslar telefonun Türkçe sesli okumasıyla yapılır.
+// anonslar önceden seslendirilmiş parçalardan kurulur (public/anons).
 
 export interface Ayarlar {
   genel: boolean; motor: boolean; ortam: boolean; anons: boolean;
@@ -127,17 +128,54 @@ function turkceSesBul(): SpeechSynthesisVoice | undefined {
 }
 let anonsBasi = 0;
 
-export function anons(metin: string): void {
-  if (!ayar.genel || !ayar.anons || typeof speechSynthesis === "undefined") return;
+// Hazır seslendirilmiş anons parçaları (public/anons). Telefonun sesli okuması (iPhone'da çoğu zaman
+// sessiz kalıyor) yalnız kayıt yüklenemezse yedek olarak kullanılır.
+const parcaKayitlari = new Map<string, Promise<Howl | null>>();
+function parcaYukle(k: string): Promise<Howl | null> {
+  let s = parcaKayitlari.get(k);
+  if (!s) {
+    s = new Promise<Howl | null>((coz) => {
+      const h = new Howl({
+        src: [(import.meta.env.BASE_URL ?? "/") + "anons/" + k + ".mp3"], preload: true, html5: false,
+        onload: () => coz(h), onloaderror: () => { parcaKayitlari.delete(k); coz(null); },
+      });
+    });
+    parcaKayitlari.set(k, s);
+  }
+  return s;
+}
+let kayitAnonsu = false;
+function sirayla(sesler: Howl[], i = 0): void {
+  const h = sesler[i];
+  if (!h || !ayar.genel || !ayar.anons) { kayitAnonsu = false; return; }
+  const id = h.play();
+  h.volume(0.95, id);
+  h.once("end", () => setTimeout(() => sirayla(sesler, i + 1), 90), id);
+}
+
+export async function anons(parcalar: Parca[]): Promise<void> {
+  if (!ayar.genel || !ayar.anons) return;
+  anonsBasi = Date.now();
+  kayitAnonsu = true;
+  const metin = parcalar.map((p) => p.y).filter(Boolean).join(" ");
+  const sure = new Promise<null>((coz) => setTimeout(() => coz(null), 6000));
+  const yuklu = await Promise.race([Promise.all(parcalar.map(async (p) => ({ p, h: await parcaYukle(p.k) }))), sure]);
+  const tamam = !!yuklu && yuklu.every((x) => x.h || x.p.secmeli);
   const ding = () => { ton(784, 0.5, "sine", 0.1); ton(988, 0.5, "sine", 0.1, 0.35); ton(659, 0.7, "sine", 0.1, 0.7); };
   if (!cal("anons-gong", 0.4)) ding();
+  if (tamam) {
+    const sesler = yuklu!.map((x) => x.h).filter((h): h is Howl => !!h);
+    setTimeout(() => sirayla(sesler), 1300);
+    return;
+  }
+  kayitAnonsu = false;
+  if (typeof speechSynthesis === "undefined") return;
   const u = new SpeechSynthesisUtterance(metin);
   u.lang = "tr-TR";
   u.rate = 0.9;
   u.volume = 1;
   const tr = turkceSesBul();
   if (tr) u.voice = tr;
-  anonsBasi = Date.now();
   setTimeout(() => {
     try {
       // iOS'ta önceki bir cancel() konuşmayı duraklatılmış bırakabiliyor
@@ -146,16 +184,16 @@ export function anons(metin: string): void {
     } catch { /* desteklenmiyor */ }
   }, 1300);
 }
-
 export function saatMetni(dk: number): string {
   const g = ((dk % 1440) + 1440) % 1440;
   return `${String(Math.floor(g / 60)).padStart(2, "0")}.${String(g % 60).padStart(2, "0")}`;
 }
 
-/** Şu an anons okunuyor mu (o sırada korna çalınmaz). */
+/** Şu an anons çalıyor mu (o sırada korna çalınmaz). */
 export function anonsSuruyor(): boolean {
-  if (typeof speechSynthesis === "undefined") return false;
-  // Safari bazen "konuşuyor" durumunda takılı kalır: 30 sn'yi geçen anons bitmiş sayılır
+  // Takılı kalan anons 30 sn sonra bitmiş sayılır
   if (Date.now() - anonsBasi > 30000) return false;
+  if (kayitAnonsu) return true;
+  if (typeof speechSynthesis === "undefined") return false;
   return speechSynthesis.speaking || speechSynthesis.pending;
 }
