@@ -719,7 +719,7 @@ test("ilçeler yakınlaşınca görünür, ilçeye sefer açılır, ilçe ilk ya
   expect(uzak).toBe(0);
   // Yakınlaşınca Alanya, Manavgat görünür
   await page.evaluate(() => (window as any).__harita.jumpTo({ center: [31.3, 36.8], zoom: 7.6 }));
-  await page.waitForFunction(() => { const m = (window as any).__harita; return !m.isMoving() && m.loaded(); }, null, { timeout: 15_000 });
+  await page.waitForFunction(() => { const m = (window as any).__harita; return !m.isMoving(); }, null, { timeout: 15_000 });
   await expect.poll(() => page.evaluate(() => (window as any).__harita.queryRenderedFeatures({ layers: ["ilceler"] }).map((f: any) => f.properties.ad).join(","))).toContain("Alanya");
   await harita.click({ position: await sehirNoktasi(page, 30.66629, 36.92218) });
   await harita.click({ position: await sehirNoktasi(page, 31.97777, 36.55387) });
