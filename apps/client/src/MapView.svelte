@@ -80,6 +80,36 @@
     return { type: "FeatureCollection", features: out };
   }
 
+  /** Yoldaki her otobüsün arkasında, geçtiği yol boyunca solan firma renginde iz (son ~60 km). */
+  const IZ_KM = 60, IZ_PARCA = 6;
+  function izVerisi(): GeoJSON.FeatureCollection {
+    const out: GeoJSON.Feature[] = [];
+    for (const t of world.seferler) {
+      if (t.durum !== "yolda") continue;
+      const a = world.sehirler[t.duraklar[t.segment]!]!;
+      const b = world.sehirler[t.duraklar[Math.min(t.segment + 1, t.duraklar.length - 1)]!]!;
+      const km = t.segmentKm[t.segment] || 1;
+      const p = Math.min(1, t.segmentIlerlemeKm / km);
+      if (p <= 0) continue;
+      const cizgi = rota(a, b).cizgi;
+      const f = world.firmalar.find((x) => x.id === t.firmaId);
+      const benim = t.firmaId === firmaId;
+      const adim = Math.min(p, IZ_KM / km) / IZ_PARCA;
+      for (let i = 0; i < IZ_PARCA; i++) {
+        const bas = p - i * adim, son = Math.max(0, bas - adim);
+        if (bas <= 0) break;
+        const nokta: [number, number][] = [];
+        for (let k = 0; k <= 4; k++) nokta.push(cizgiNoktasi(cizgi, bas - ((bas - son) * k) / 4) as [number, number]);
+        out.push({
+          type: "Feature",
+          properties: { benim, renk: f?.kimlik?.renk ?? "#94a3b8", saydam: (1 - i / IZ_PARCA) * (benim ? 0.85 : 0.5) },
+          geometry: { type: "LineString", coordinates: nokta },
+        });
+      }
+    }
+    return { type: "FeatureCollection", features: out };
+  }
+
   /** Otobüslerin kullandığı ana yollar. Uzak görünümde temel harita bazı otoyolları gizlediği için kendimiz çizeriz. */
   function anaYolVerisi(): GeoJSON.FeatureCollection {
     return {
@@ -158,6 +188,27 @@
       },
       paint: { "text-color": "#0f172a", "text-halo-color": "#ffffff", "text-halo-width": 1.6 },
     });
+    m.addSource("izler", { type: "geojson", data: izVerisi() });
+    // Altta beyaz parlak kenar: iz, aynı renkteki hat çizgisinden ayrılsın
+    m.addLayer({
+      id: "izler-kenar", type: "line", source: "izler",
+      layout: { "line-join": "round", "line-cap": "butt" },
+      paint: {
+        "line-color": "#ffffff",
+        "line-opacity": ["get", "saydam"],
+        "line-blur": 1,
+        "line-width": ["interpolate", ["linear"], ["zoom"], 5, ["case", ["get", "benim"], 7, 5], 10, ["case", ["get", "benim"], 12, 9]],
+      },
+    });
+    m.addLayer({
+      id: "izler", type: "line", source: "izler",
+      layout: { "line-join": "round", "line-cap": "butt" },
+      paint: {
+        "line-color": ["get", "renk"],
+        "line-opacity": ["get", "saydam"],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 5, ["case", ["get", "benim"], 4, 2.5], 10, ["case", ["get", "benim"], 7, 5]],
+      },
+    });
     m.addLayer({
       id: "otobusler", type: "circle", source: "otobusler",
       paint: {
@@ -227,6 +278,7 @@
       (harita.getSource("hatlar") as GeoJSONSource | undefined)?.setData(hatVerisi());
     }
     (harita.getSource("otobusler") as GeoJSONSource | undefined)?.setData(otobusVerisi());
+    (harita.getSource("izler") as GeoJSONSource | undefined)?.setData(izVerisi());
     const z = harita.getZoom();
     if (z >= 12.5) (harita.getSource("peronlar") as GeoJSONSource | undefined)?.setData(peronVerisi());
     // Ekranın ortasına en yakın şehir: otogar düğmesi için
