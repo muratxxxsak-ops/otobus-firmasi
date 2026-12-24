@@ -436,7 +436,8 @@
     const n = Math.max(1, Math.min(alAdet, balance.filo.maxOtobus - otobuslerim.length));
     const al = (): Command => ({ tip: "otobusAl", firmaId: benimId, otobusTipi: yeniTip, yakit: yeniYakit, ikinciEl, sehirId: teslimSehir || ben!.subeler[0]! });
     const alinan = topluKomut(Array.from({ length: n }, al));
-    if (alinan > 0) { altFilo = "liste"; mesaj = alinan === n ? `${alinan} otobüs alındı. Şoför atamayı unutma.` : `${alinan} otobüs alındı, kasa ancak bu kadarına yetti.`; mesajTuru = "bilgi"; }
+    if (alinan > 0) { altFilo = "liste"; const atama = ben?.ik?.acik ? "Otomatik İK şoför ve hostesi bir saat içinde yerleştirir." : "Şoför atamayı unutma.";
+      mesaj = alinan === n ? `${alinan} otobüs alındı. ${atama}` : `${alinan} otobüs alındı, kasa ancak bu kadarına yetti. ${atama}`; mesajTuru = "bilgi"; }
   }
   function topluEklentiTak() {
     const ids = [...topluSecili];
@@ -1283,7 +1284,7 @@
           <h3>{GOREV_BASLIK[tur]}</h3>
           {#each liste.sort((a, b) => (b.durum === "tamam" ? 1 : 0) - (a.durum === "tamam" ? 1 : 0)) as g (g.id)}
             <div class="kart gorev" class:bitti={g.durum === "toplandi"}>
-              <strong>{g.baslik}</strong>
+              <strong>{g.tur === "gunluk" && g.bitisDk !== undefined && world.dakika >= g.bitisDk ? g.baslik.replace(/^Bugün /, "Dünden kalan: ") : g.baslik}</strong>
               <div class="cubuk"><div style="width: {Math.min(100, (g.ilerleme / g.hedef) * 100)}%"></div></div>
               <span>{Math.min(g.ilerleme, g.hedef)} / {g.hedef}{g.odul ? ` · ödül ${tl(g.odul)}` : ""}{g.ekOdul ? ` · ${g.ekOdul}` : ""}</span>
               {#if g.durum === "tamam"}

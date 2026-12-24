@@ -181,7 +181,12 @@
   function dagDegistir() {
     dag = !dag;
     try { localStorage.setItem("otobus-harita-3d", dag ? "1" : "0"); } catch { /* gizli sekme */ }
-    if (harita && hazir) daglariUygula(harita);
+    if (harita && hazir) {
+      daglariUygula(harita);
+      // Yükselti kaynağının telif yazısı eklenince kutu kendiliğinden açılıyor: harita durulunca kapat
+      const m = harita;
+      m.once("idle", () => kap.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"));
+    }
   }
 
   function katmanlariEkle(m: maplibregl.Map) {
