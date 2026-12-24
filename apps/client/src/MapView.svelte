@@ -118,7 +118,43 @@
     };
   }
 
+  // Yükselti verisi: AWS'deki açık arazi karoları (Terrarium kodlaması). Tepeler gölgelenir; düğmeyle 3D eğik görünüm açılır.
+  const DEM_KAYNAK = {
+    type: "raster-dem" as const,
+    tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+    encoding: "terrarium" as const,
+    tileSize: 256,
+    maxzoom: 12,
+    attribution: "Yükselti: Mapzen Terrain Tiles (AWS Open Data)",
+  };
+  let dag = $state(typeof localStorage !== "undefined" && localStorage.getItem("otobus-harita-3d") === "1");
+  function daglariUygula(m: maplibregl.Map, yumusak = true) {
+    try {
+      if (dag) {
+        m.setTerrain({ source: "dem", exaggeration: 1.8 });
+        m.touchPitch.enable();
+        m.easeTo({ pitch: 58, duration: yumusak ? 900 : 0 });
+      } else {
+        m.setTerrain(null);
+        m.touchPitch.disable();
+        m.easeTo({ pitch: 0, duration: yumusak ? 600 : 0 });
+      }
+    } catch { /* stil henüz hazır değil */ }
+  }
+  function dagDegistir() {
+    dag = !dag;
+    try { localStorage.setItem("otobus-harita-3d", dag ? "1" : "0"); } catch { /* gizli sekme */ }
+    if (harita && hazir) daglariUygula(harita);
+  }
+
   function katmanlariEkle(m: maplibregl.Map) {
+    if (!m.getSource("dem")) m.addSource("dem", DEM_KAYNAK);
+    // Gölgelendirme temel haritanın yazılarının altına girsin
+    const ilkYazi = m.getStyle().layers?.find((l) => l.type === "symbol")?.id;
+    m.addLayer({
+      id: "tepe-golge", type: "hillshade", source: "dem", minzoom: 5,
+      paint: { "hillshade-exaggeration": 0.35, "hillshade-shadow-color": "#5b4a3a", "hillshade-highlight-color": "#fffaf0", "hillshade-accent-color": "#6b5a48" },
+    }, ilkYazi);
     m.addSource("anayollar", { type: "geojson", data: anaYolVerisi() });
     m.addLayer({
       id: "anayollar", type: "line", source: "anayollar", maxzoom: 11,
@@ -351,6 +387,7 @@
         attributionControl: { compact: true },
         dragRotate: false,
         pitchWithRotate: false,
+        maxPitch: 70,
       });
       m.touchZoomRotate.disableRotation();
       harita = m;
@@ -363,6 +400,12 @@
         try { katmanlariEkle(m); } catch { return; }
         eklendi = true;
         hazir = true;
+        daglariUygula(m, false);
+        // Yükselti kaynağı telif yazısını sonradan ekleyince kutu kendiliğinden açılıyordu: ilk kez dolunca yine kapat
+        const kapat = () => kap.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+        m.once("idle", kapat);
+        const demDinle = (e: maplibregl.MapSourceDataEvent) => { if (e.sourceId === "dem" && e.isSourceLoaded) { kapat(); m.off("sourcedata", demDinle); } };
+        m.on("sourcedata", demDinle);
         (window as unknown as { __haritaHazir: boolean }).__haritaHazir = true;
         // Telif yazısı küçük "i" düğmesi olarak kalsın, haritayı kapatmasın
         kap.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
@@ -393,6 +436,7 @@
   <div class="kontrol">
     <button aria-label="Yakınlaştır" onclick={() => harita?.zoomIn()}>+</button>
     <button aria-label="Uzaklaştır" onclick={() => harita?.zoomOut()}>−</button>
+    <button aria-label="3D dağlar" class:acik={dag} onclick={dagDegistir}>⛰️</button>
     <button aria-label="Türkiye'ye dön" onclick={() => { onTakipBitti?.(); harita?.fitBounds(TURKIYE, { padding: 10 }); }}>⌂</button>
   </div>
   {#if yakinSehir && onOtogar && !takip}
@@ -408,5 +452,6 @@
   .harita { position: absolute; inset: 0; background: #dfe7ef; }
   .kontrol { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
   .otogar-dugme { position: absolute; left: 8px; bottom: 30px; z-index: 2; background: #111827; color: #fbbf24; border: 1px solid #fbbf24; padding: 6px 10px; font-weight: 700; }
+  .kontrol button.acik { background: #16a34a; border-color: #16a34a; }
   .kontrol button { width: 46px; height: 46px; padding: 0; font-size: 26px; font-weight: 700; background: #f59e0b; color: #111827; border-color: #f59e0b; }
 </style>
