@@ -43,7 +43,7 @@ export interface OtogarPlani {
   /** Yolcuların girip çıktığı bina kapıları. */
   kapilar: PlanNokta[];
   susler: Sus[];
-  /** Boştaki otobüslerin beklediği park alanı (en üstte) ve yerleri (burun yukarı). */
+  /** Boştaki otobüslerin beklediği park alanı (en üstte) ve yerleri (burun aşağı, avluya bakar). */
   bekleme: { alan: PlanNokta[]; yerler: (PlanNokta & { aci: number })[] };
   /** Çatı rengi (ör. Konya'nın kırmızı çatısı); yoksa açık gri. */
   catiRenk?: string;
@@ -321,7 +321,7 @@ function yarimhalka(k: number): HamPlan {
 }
 
 type HamPlan = Omit<OtogarPlani, "bekleme">;
-const BEKLEME_DERIN = 72;
+const BEKLEME_DERIN = 92;
 /** Bütün planı aşağı kaydırıp en üste boştaki otobüsler için bekleme (park) alanı ekler. */
 function beklemeEkle(p: HamPlan): OtogarPlani {
   const D = BEKLEME_DERIN;
@@ -338,7 +338,7 @@ function beklemeEkle(p: HamPlan): OtogarPlani {
   const x0 = 26, x1 = p.W - 26, adim = OTOBUS_EN + 7;
   const adet = Math.max(4, Math.floor((x1 - x0) / adim));
   const bas = (p.W - (adet - 1) * adim) / 2;
-  const yerler = Array.from({ length: adet }, (_, i) => ({ x: bas + i * adim, y: 8 + L / 2 + 4, aci: -Math.PI / 2 }));
+  const yerler = Array.from({ length: adet }, (_, i) => ({ x: bas + i * adim, y: 8 + L / 2 + 4, aci: Math.PI / 2 }));
   const alan = [n(bas - adim, 4), n(bas + adet * adim, 4), n(bas + adet * adim, D - 2), n(bas - adim, D - 2)];
   return { ...p, bekleme: { alan, yerler } };
 }
@@ -466,6 +466,37 @@ export function cikisYolu(plan: OtogarPlani, p: PeronYeri): Yol {
   const d = uzaklik(a, b) || 1, tx = (b.x - a.x) / d, ty = (b.y - a.y) / d;
   const ileri = Math.min(L * 0.8, uzaklik(q, b));
   return yolYap([bas, n(q.x + tx * ileri, q.y + ty * ileri), ...r.serit.slice(i + 1), ...r.cikis], false, 30);
+}
+
+/** Bekleme alanının yanındaki dış koridor (planın sol ya da sağ dışı). */
+function kenarX(plan: OtogarPlani, x: number): number { return x < plan.W / 2 ? -22 : plan.W + 22; }
+
+/** Bekleme alanındaki otobüsün park yerinden çıkıp dış koridordan avluya girerek perona yanaştığı yol. */
+export function beklemedenGelisYolu(plan: OtogarPlani, yer: number, p: PeronYeri): Yol {
+  const y = plan.bekleme.yerler[yer] ?? plan.bekleme.yerler[0]!;
+  const r = plan.rotalar[p.rota]!;
+  const g0 = r.giris[0]!, kx = kenarX(plan, g0.x), alt = BEKLEME_DERIN - 14;
+  const s0 = r.serit[0]!, s1 = r.serit[1]!;
+  // Şerit kuzeyden başlayıp güneye iniyorsa (Konya) bekleme alanından doğrudan şeride girilir; yoksa dış koridordan yola iner
+  const kisa = s1.y - s0.y > 0.5 * uzaklik(s0, s1) && s0.y > alt + 40;
+  const giris = kisa ? [n(y.x, y.y), n(y.x, alt), n(s0.x, alt)] : [n(y.x, y.y), n(y.x, alt), n(kx, alt), n(kx, g0.y), ...r.giris.slice(1)];
+  return gelisYolu({ ...plan, rotalar: plan.rotalar.map((q, j) => (j === p.rota ? { ...q, giris } : q)) }, p);
+}
+
+/** Seferi biten otobüsün perondan çıkıp dış koridordan bekleme alanındaki yerine girdiği yol (burnu aşağı). */
+export function beklemeyeGidisYolu(plan: OtogarPlani, p: PeronYeri, yer: number): Yol {
+  const y = plan.bekleme.yerler[yer] ?? plan.bekleme.yerler[0]!;
+  const r = plan.rotalar[p.rota]!;
+  const son = r.cikis[r.cikis.length - 1]!, kx = kenarX(plan, son.x);
+  const e0 = r.serit[r.serit.length - 2]!, e1 = r.serit[r.serit.length - 1]!;
+  // Şerit kuzeye çıkarak bitiyorsa (Konya) bekleme alanının altından dış koridora geçilir; yoksa yoldan dolaşılır
+  const ust = BEKLEME_DERIN + 8;
+  const kisa = e0.y - e1.y > 0.5 * uzaklik(e0, e1) && e1.y > ust + 40;
+  const kx2 = kenarX(plan, e1.x);
+  const cikis = kisa
+    ? [n(e1.x, ust + 14), n(kx2, ust), n(kx2, -12), n(y.x, -12), n(y.x, y.y)]
+    : [...r.cikis.slice(0, -1), n(kx, son.y), n(kx, -12), n(y.x, -12), n(y.x, y.y)];
+  return cikisYolu({ ...plan, rotalar: plan.rotalar.map((q, j) => (j === p.rota ? { ...q, cikis } : q)) }, p);
 }
 
 /** Otobüsün ön kapısı (sağ ön yan) ve bagaj kapağı (sağ orta yan) park hâlinde. */

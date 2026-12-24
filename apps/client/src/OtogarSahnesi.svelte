@@ -1,7 +1,7 @@
 <script lang="ts">
   import { SEHIR_KARTLARI } from "@otobus/data";
   import {
-    bekleyenOtobusler, cikisYolu, firmaBasHarfleri, gelisYolu, geriManevra, kalkisTablosu, kapiNoktalari, OTOBUS_BOY, OTOBUS_EN, otogarBoyu, otogarDurumu, otogarPlani, otogarTipi,
+    beklemedenGelisYolu, beklemeyeGidisYolu, bekleyenOtobusler, cikisYolu, firmaBasHarfleri, gelisYolu, geriManevra, kalkisTablosu, kapiNoktalari, OTOBUS_BOY, OTOBUS_EN, otogarBoyu, otogarDurumu, otogarPlani, otogarTipi,
     parkYeri, peronSayisi, yolNoktasi, type PlanNokta, type PerondakiOtobus, type PeronYeri, type World, type Yol,
   } from "@otobus/sim-core";
   import Logo from "./Logo.svelte";
@@ -56,7 +56,11 @@
     gitti: boolean; bekleyen: Kisi[]; hareketli: Kisi[]; inen: number; binen: number; sonKisi: number;
     /** Harekete başladığı an (önce başlayan yol hakkına sahip) ve önü kapalı beklediği süre. */
     sira: number; bekleme: number;
+    /** Seferi bitince bekleme alanına gidiyorsa park yerinin sırası. */
+    hedefYer?: number;
   }
+  /** Bekleme alanında hangi otobüs hangi yerde (otobüs kimliği → yer sırası); yerler kalıcıdır, kimse yer değiştirmez. */
+  const yerler = new Map<string, number>();
   let siraSayac = 0;
   const gorseller = new Map<string, Gorsel>();
   /** Test için: sahne açıldığından beri görülen otobüs fazları (kısa süren fazlar da kaçmasın). */
@@ -99,7 +103,13 @@
     const pr = plan.peronlar[o.peron - 1];
     if (!pr) return;
     const g: Gorsel = { o, pr, faz: park ? "park" : "geliyor", m: 0, v: 0, frenTut: 0, gitti: false, bekleyen: [], hareketli: [], inen: 0, binen: 0, sonKisi: 0, sira: siraSayac++, bekleme: 0 };
-    if (!park) { g.yol = gelisYolu(plan, pr); g.v = 70; }
+    const yer = yerler.get(o.otobusId);
+    if (!park && yer !== undefined && o.hal === "kalkacak") {
+      // Bekleme alanında duruyordu: yerinden çıkıp perona gelir
+      yerler.delete(o.otobusId);
+      g.yol = beklemedenGelisYolu(plan, yer, pr); g.v = 0;
+    } else if (!park) { g.yol = gelisYolu(plan, pr); g.v = 70; }
+    else if (yer !== undefined) yerler.delete(o.otobusId);
     // Sahne açılınca zaten bekleyen yolcular yerinde
     if (park && o.hal === "kalkacak") {
       const k = yolcuSayisi(o);
@@ -145,11 +155,44 @@
       if (!anim) { gorseller.delete(id); continue; }
       if (g.faz === "park") cikisBaslat(g);
     }
+    yerleriGuncelle();
     if (anonsKuyrugu.length && Date.now() - sonAnons > 9000) {
       sonAnons = Date.now();
       anons(anonsKuyrugu.shift()!);
     }
   });
+
+  /** Bekleme alanındaki yerleri güncel listeye uydurur: gidenin yeri boşalır, yeni gelen en baştaki boş yere geçer. */
+  function yerleriGuncelle() {
+    const B = new Set(bekleyenler.map((b) => b.id));
+    const yolda = new Set<string>();
+    for (const g of gorseller.values()) if (g.hedefYer !== undefined) yolda.add(g.o.otobusId);
+    for (const id of [...yerler.keys()]) if (!B.has(id) && !yolda.has(id)) yerler.delete(id);
+    const dolu = new Set(yerler.values()), adet = plan.bekleme.yerler.length;
+    let i = 0;
+    for (const b of bekleyenler) {
+      if (yerler.has(b.id)) continue;
+      while (i < adet && dolu.has(i)) i++;
+      if (i >= adet) break;
+      yerler.set(b.id, i); dolu.add(i);
+    }
+  }
+  /** Bekleme alanında şu an duran otobüsler (oraya yolda olanlar hariç). */
+  function lottakiler(): { b: (typeof bekleyenler)[number]; i: number }[] {
+    const yolda = new Set<string>();
+    for (const g of gorseller.values()) if (g.hedefYer !== undefined) yolda.add(g.o.otobusId);
+    const out: { b: (typeof bekleyenler)[number]; i: number }[] = [];
+    for (const b of bekleyenler) { const i = yerler.get(b.id); if (i !== undefined && !yolda.has(b.id)) out.push({ b, i }); }
+    return out;
+  }
+  /** Seferi biten otobüs burada boş kalacaksa bekleme alanında bir yer ayırır. */
+  function beklemeYeriAyir(otobusId: string): number | undefined {
+    if (!bekleyenOtobusler(world, sehirId, durum).some((b) => b.id === otobusId)) return;
+    const var_ = yerler.get(otobusId);
+    if (var_ !== undefined) return var_;
+    const dolu = new Set(yerler.values());
+    for (let i = 0; i < plan.bekleme.yerler.length; i++) if (!dolu.has(i)) { yerler.set(otobusId, i); return i; }
+  }
 
   function cikisBaslat(g: Gorsel) {
     g.faz = "geri";
@@ -206,7 +249,7 @@
         for (const x of hepsi) {
           if (x === g || x.faz === "park" || carpisir(simdi, durus(x))) continue;
           // Çıkmayı bekleyen otobüs sıranın en sonuna geçer (yoldakilere öncelik)
-          if ([0, 30, 60, 90, 120, 160, 200, 250, 300].some((ileri) => carpisir(d, durus(x, ileri)))) { g.sira = siraSayac++; return true; }
+          if ([0, 30, 60, 90, 120, 160, 200, 250, 300, 380, 460, 540].some((ileri) => carpisir(d, durus(x, ileri)))) { g.sira = siraSayac++; return true; }
           // Geri manevradaki otobüsün ardından gideceği çıkış yolu da hesaba katılır
           if (x.faz === "geri") {
             const cy = cikisYolu(plan, x.pr);
@@ -254,9 +297,9 @@
   function ilerlet(g: Gorsel, dt: number) {
     const y = g.yol!;
     const kalan = y.boy - g.m;
-    const azami = g.faz === "geri" ? 14 : g.faz === "gidiyor" ? 95 : 85;
+    const azami = g.faz === "geri" ? 14 : g.faz === "gidiyor" ? (g.hedefYer !== undefined ? 60 : 95) : 85;
     const ivme = g.faz === "geri" ? 14 : g.faz === "gidiyor" ? 26 : 40;
-    const durur = g.faz !== "gidiyor";
+    const durur = g.faz !== "gidiyor" || g.hedefYer !== undefined;
     let hedefV = azami;
     if (durur) hedefV = Math.min(azami, Math.sqrt(2 * ivme * 1.3 * Math.max(0, kalan)) + 2);
     const onceki = g.v;
@@ -271,7 +314,11 @@
       ses.fren();
       if (g.gitti) cikisBaslat(g);
     } else if (g.faz === "geri") {
-      g.faz = "gidiyor"; g.yol = cikisYolu(plan, g.pr); g.m = 0; g.v = 0;
+      g.faz = "gidiyor"; g.m = 0; g.v = 0;
+      // Gelen otobüsün yeni seferi yoksa bekleme alanına park eder
+      const yer = g.o.hal === "geldi" ? beklemeYeriAyir(g.o.otobusId) : undefined;
+      g.hedefYer = yer;
+      g.yol = yer !== undefined ? beklemeyeGidisYolu(plan, g.pr, yer) : cikisYolu(plan, g.pr);
     } else if (g.faz === "gidiyor" && g.hareketli.length === 0) {
       gorseller.delete(g.o.seferId);
     }
@@ -523,7 +570,7 @@
       const bagaj = g.faz === "park" && ((g.o.hal === "kalkacak" && g.o.dk > 6) || (g.o.hal === "geldi" && g.o.dk < 10));
       otobusler.push({ id: g.o.seferId, x, y, aci, renk: f.kimlik.renk, serit: f.kimlik.serit, harf: firmaBasHarfleri(f), benim: f.id === firmaId, fren: g.frenTut > 0 || (g.faz === "geliyor" && g.v < 25), geri: g.faz === "geri", bagaj });
     }
-    bekleyenler.slice(0, plan.bekleme.yerler.length).forEach((b, i) => {
+    lottakiler().forEach(({ b, i }) => {
       const f = firma(b.firmaId), y = plan.bekleme.yerler[i]!;
       if (f) otobusler.push({ id: "bekle:" + b.id, x: y.x, y: y.y, aci: y.aci, renk: f.kimlik.renk, serit: f.kimlik.serit, harf: firmaBasHarfleri(f), benim: f.id === firmaId, fren: false, geri: false, bagaj: false });
     });
@@ -676,7 +723,7 @@
       }
     }
     // Bekleme alanındaki boş otobüsler
-    bekleyenler.slice(0, plan.bekleme.yerler.length).forEach((b, i) => {
+    lottakiler().forEach(({ b, i }) => {
       const f = firma(b.firmaId), y = plan.bekleme.yerler[i]!;
       if (f) otobusCiz(c, y.x, y.y, y.aci, f.kimlik.renk, f.kimlik.serit, firmaBasHarfleri(f), f.id === firmaId, { fren: false, geri: false, sinyal: false, bagaj: false }, zaman);
     });

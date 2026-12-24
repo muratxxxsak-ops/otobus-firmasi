@@ -712,6 +712,7 @@ test("ilçeler yakınlaşınca görünür, ilçeye sefer açılır, ilçe ilk ya
   await page.getByRole("button", { name: "Sefer aç" }).click();
   const harita = page.locator("div.harita");
   // Uzaktan ilçeler görünmez
+  await page.waitForFunction(() => (window as any).__haritaHazir === true, null, { timeout: 30_000 });
   await page.evaluate(() => (window as any).__harita.jumpTo({ center: [31.3, 36.8], zoom: 5 }));
   await page.waitForTimeout(400);
   const uzak = await page.evaluate(() => (window as any).__harita.queryRenderedFeatures({ layers: ["ilceler"] }).length);

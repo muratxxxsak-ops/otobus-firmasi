@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createWorld, cikisYolu, gelisYolu, geriManevra, kapiNoktalari, OTOBUS_BOY, OTOBUS_EN, otogarPlani, otogarTipi, parkYeri, peronSayisi, yolNoktasi, type PlanNokta, type OtogarTipi } from "../src/index.js";
+import { beklemedenGelisYolu, beklemeyeGidisYolu, createWorld, cikisYolu, gelisYolu, geriManevra, kapiNoktalari, OTOBUS_BOY, OTOBUS_EN, otogarPlani, otogarTipi, parkYeri, peronSayisi, yolNoktasi, type PlanNokta, type OtogarTipi } from "../src/index.js";
 
 function icinde(p: PlanNokta, poly: PlanNokta[]): boolean {
   let c = false;
@@ -73,6 +73,19 @@ describe("otogar planı", () => {
           for (const yol of [g, gm, cy]) for (let m = 0; m < yol.boy; m += 8) {
             const q = yolNoktasi(yol, m);
             if (q.x > 0 && q.x < p.W) expect(q.y, `${ad}: yol bekleme alanından geçiyor`).toBeGreaterThan(p.bekleme.alan[2]!.y + OTOBUS_EN / 2);
+          }
+          // Bekleme alanından perona ve perondan bekleme alanına giden yollar
+          const yer = i % p.bekleme.yerler.length, yy = p.bekleme.yerler[yer]!;
+          const bg = beklemedenGelisYolu(p, yer, pr), bc = beklemeyeGidisYolu(p, pr, yer);
+          const bgBas = yolNoktasi(bg, 0), bgSon = yolNoktasi(bg, bg.boy), bcSon = yolNoktasi(bc, bc.boy);
+          expect(Math.hypot(bgBas.x - yy.x, bgBas.y - yy.y)).toBeLessThan(1);
+          expect(Math.cos(bgBas.aci - yy.aci), `${ad}: park yerinden burnuyla çıkmıyor`).toBeGreaterThan(0.98);
+          expect(Math.hypot(bgSon.x - pk.merkez.x, bgSon.y - pk.merkez.y)).toBeLessThan(1);
+          expect(Math.hypot(bcSon.x - yy.x, bcSon.y - yy.y)).toBeLessThan(1);
+          expect(Math.cos(bcSon.aci - yy.aci), `${ad}: park yerine burnuyla girmiyor`).toBeGreaterThan(0.98);
+          for (const yol of [bg, bc]) for (let m = 0; m < yol.boy; m += 8) {
+            const q = yolNoktasi(yol, m);
+            expect(p.binalar.some((b) => icinde(q, b)), `${ad}: bekleme yolu binadan geçiyor (${q.x.toFixed(0)},${q.y.toFixed(0)})`).toBe(false);
           }
           const { kapi } = kapiNoktalari(pr);
           expect(Number.isFinite(kapi.x + kapi.y)).toBe(true);
