@@ -4,6 +4,11 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import type { OtogarPlani, PlanNokta } from "@otobus/sim-core";
 
 export interface Otobus3D { id: string; x: number; y: number; aci: number; renk: string; serit: string; harf: string; benim: boolean; fren: boolean; geri: boolean; bagaj: boolean }
@@ -91,7 +96,55 @@ function yaziDokusu(metin: string, gen: number, yuk: number, renk: string, zemin
   return t;
 }
 
+
+const GURULTU = `
+float hh(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+float gn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x),f.y); }
+float fb(vec2 p){ return gn(p)*.5+gn(p*2.1+7.)*.27+gn(p*4.3+3.)*.15+gn(p*9.1)*.08; }`;
+type Tur = "asfalt" | "cim" | "beton" | "cephe" | "yaprak";
+export const gece = { value: 0 };
+/** Dünya konumuna göre desen: asfalt lekesi, çim, beton derzi, cam cephe doğraması. */
+function desen(m: THREE.MeshStandardMaterial, tur: Tur) {
+  m.customProgramCacheKey = () => "d-" + tur;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uGece = gece;
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vDk; varying vec3 vDn;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvec4 dk_=vec4(position,1.);\n#ifdef USE_INSTANCING\ndk_=instanceMatrix*dk_;\n#endif\nvDk=(modelMatrix*dk_).xyz; vDn=mat3(modelMatrix)*normal;");
+    const kod: Record<Tur, string> = {
+      asfalt: "float a_=fb(vDk.xz*.022); float b_=gn(vDk.xz*1.7); float iz=smoothstep(.60,.74,fb(vDk.xz*.05+31.)); diffuseColor.rgb*=.72+.42*a_+.16*b_; diffuseColor.rgb*=1.-.28*iz; float ck=abs(fb(vDk.xz*.035+9.)-.5); diffuseColor.rgb*=.80+.20*smoothstep(.0,.006,ck);",
+      cim: "float a_=fb(vDk.xz*.012); float b_=gn(vDk.xz*.8); diffuseColor.rgb=mix(vec3(.055,.10,.022),vec3(.15,.18,.05),a_)*(.75+.5*b_);",
+      beton: "float b_=fb(vDk.xz*.12); vec2 d_=abs(fract(vDk.xz/9.)-.5); float z_=smoothstep(.485,.497,max(d_.x,d_.y))*step(.5,vDn.y); diffuseColor.rgb*=(.84+.26*b_)*(1.-.30*z_);",
+      cephe: "vec3 n_=normalize(vDn); float u_=dot(vDk.xz,vec2(-n_.z,n_.x)); vec2 k_=vec2(u_/7.,vDk.y/8.7); vec2 f_=abs(fract(k_)-.5); float dg=max(smoothstep(.43,.455,f_.x),smoothstep(.42,.45,f_.y))*step(abs(n_.y),.5); float r_=hh(floor(k_)); diffuseColor.rgb=mix(diffuseColor.rgb*(.7+.6*r_),vec3(.80,.80,.78),dg); yanik=(1.-dg)*step(.38,r_)*(.45+.9*fract(r_*7.));",
+      yaprak: "float a_=gn(vDk.xz*.9+vDk.y); diffuseColor.rgb*=.65+.7*a_; diffuseColor.rgb*=.72+.5*smoothstep(4.,16.,vDk.y);",
+    };
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vDk; varying vec3 vDn; uniform float uGece; float yanik=0.;" + GURULTU)
+      .replace("#include <color_fragment>", "#include <color_fragment>\n" + kod[tur]);
+    if (tur === "cephe") sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vec3(1.,.66,.30)*yanik*uGece*1.05;");
+  };
+}
+/** Mat/parlak malzemeleri fiziksel (PBR) malzemeye çevirir. */
+const cevrilen = new Map<THREE.Material, THREE.Material>();
+function pbr(m: THREE.Material): THREE.Material {
+  if (!(m instanceof THREE.MeshLambertMaterial) && !(m instanceof THREE.MeshPhongMaterial)) return m;
+  const o = cevrilen.get(m); if (o) return o;
+  const parlak = m instanceof THREE.MeshPhongMaterial;
+  const hex = m.color.getHexString();
+  const cam = parlak && ["0f172a", "1e293b", "7fa9c4", "7dd3fc", "94a3b8", "334155"].includes(hex);
+  const y = new THREE.MeshPhysicalMaterial({ color: m.color, map: m.map, transparent: m.transparent, opacity: m.opacity, side: m.side, depthWrite: m.depthWrite,
+    roughness: cam ? 0.07 : parlak ? 0.32 : 0.86, metalness: cam ? 0.35 : hex === "cbd5e1" ? 0.9 : 0, clearcoat: parlak && !cam && !m.map ? 1 : 0, clearcoatRoughness: 0.06,
+    polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor });
+  const tur: Record<string, Tur> = { "2b2d31": "asfalt", "3a3d43": "asfalt", "34373d": "asfalt", "4b4e55": "asfalt", "6b7a55": "cim", "3f6212": "cim", "8b8d84": "beton", "c8c3b8": "beton", "d6d3cb": "beton", "3f7a45": "yaprak", "7fa9c4": "cephe" };
+  if (tur[hex]) desen(y, tur[hex]!);
+  if (tur[hex] === "asfalt") { y.color.set(0x3b3d41); y.roughness = 0.78; }
+  if (hex === "7fa9c4") { y.color.set(0x3d6076); }
+  cevrilen.set(m, y); return y;
+}
+
 export class Otogar3D {
+  private besteci!: EffectComposer;
+  private isiklar: THREE.PointLight[] = [];
+  private gokKure!: THREE.Mesh;
+  private goku = { uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3() }, uGece: gece };
   private r: THREE.WebGLRenderer;
   private sahne = new THREE.Scene();
   private kam = new THREE.PerspectiveCamera(40, 1, 5, 6000);
@@ -154,6 +207,22 @@ export class Otogar3D {
     this.enUzak = m * 3;
     this.uzak = m * 1.05;
     this.statik(ad);
+    this.r.toneMapping = THREE.ACESFilmicToneMapping;
+    this.gunes.shadow.normalBias = 1.2; this.gunes.shadow.radius = 3; this.gunes.shadow.bias = -0.0003;
+    this.gunes.shadow.mapSize.set(4096, 4096);
+    const pm = new THREE.PMREMGenerator(this.r);
+    this.sahne.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
+    this.gokKure = new THREE.Mesh(new THREE.SphereGeometry(5000, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: this.goku,
+      vertexShader: "varying vec3 v; void main(){ v=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
+      fragmentShader: "varying vec3 v; uniform vec3 uTop,uHor,uSun; uniform float uGece;" + GURULTU + " void main(){ vec3 d=normalize(v); float h=clamp(d.y,0.,1.); vec3 c=mix(uHor,uTop,pow(h,.55)); vec2 q=d.xz/(d.y+.12); float b=smoothstep(.50,.74,fb(q*1.6+4.)); c=mix(c,mix(vec3(1.),uHor*1.6,uGece),b*smoothstep(.02,.18,d.y)*(1.-.75*uGece)*.8); float s=max(dot(d,normalize(uSun)),0.); c+=vec3(1.,.8,.5)*pow(s,40.)*.35*(1.-uGece); c+=vec3(.9)*step(.9965,hh(floor(d.xz*420.)))*uGece*step(.05,d.y); gl_FragColor=vec4(c,1.); }" }));
+    this.gokKure.frustumCulled = false; this.gokKure.position.set(W / 2, 0, H / 2); this.sahne.add(this.gokKure);
+    // Avlu ve cephe önü sıcak ışıklar (gece yanar)
+    for (const [x, y] of [[0.2, 0.42], [0.4, 0.5], [0.6, 0.5], [0.8, 0.42], [0.3, 0.8], [0.7, 0.8]] as const) { const i = new THREE.PointLight(0xffc47a, 0, 420, 1.1); i.position.set(W * x, 44, H * y); this.sahne.add(i); this.isiklar.push(i); }
+    const hdr = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+    this.besteci = new EffectComposer(this.r, hdr);
+    this.besteci.addPass(new RenderPass(this.sahne, this.kam));
+    this.besteci.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.34, 0.3, 1.05));
+    this.besteci.addPass(new OutputPass());
     // Yolcular ve arabalar: tek çizimde yüzlerce kopya
     this.kisiGovde = new THREE.InstancedMesh(new THREE.CapsuleGeometry(1.2, 3, 3, 8), new THREE.MeshLambertMaterial(), 400);
     this.kisiBas = new THREE.InstancedMesh(new THREE.SphereGeometry(1.05, 10, 8), new THREE.MeshLambertMaterial({ color: 0xe0b48a }), 400);
@@ -217,7 +286,7 @@ export class Otogar3D {
       s.add(zemin(b, 0, 34, cephe));
       s.add(zemin(b, 34, 3, p.catiRenk ?? "#e7e5e4"));
       // Çatı saçağının altında açık renk alın bandı
-      s.add(zemin(b, 26, 8, "#f1ede4"));
+      { const al = zemin(b, 26, 8, new THREE.MeshLambertMaterial({ color: "#f1ede4", polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); s.add(al); }
     }
     // Çatıda kırmızı yazılı tabela
     const t = p.tabela;
@@ -448,7 +517,7 @@ export class Otogar3D {
   kare(k: Kare) {
     const W = this.tuval.clientWidth, H = this.tuval.clientHeight;
     if (this.tuval.width !== Math.round(W * this.r.getPixelRatio()) || this.tuval.height !== Math.round(H * this.r.getPixelRatio())) {
-      this.r.setSize(W, H, false); this.kam.aspect = W / Math.max(1, H); this.kam.updateProjectionMatrix();
+      this.r.setSize(W, H, false); this.besteci.setPixelRatio(this.r.getPixelRatio()); this.besteci.setSize(W, H); this.kam.aspect = W / Math.max(1, H); this.kam.updateProjectionMatrix();
       if (!this.sigdi) { this.sigdi = true; this.uzak = this.sigdir(); }
     }
     // Gün ışığı: gece kararır
@@ -527,7 +596,18 @@ export class Otogar3D {
     const yatay = Math.cos(this.egim) * this.uzak;
     this.kam.position.set(this.hedef.x + Math.sin(this.yon) * yatay, Math.sin(this.egim) * this.uzak, this.hedef.z + Math.cos(this.yon) * yatay);
     this.kam.lookAt(this.hedef);
-    this.r.render(this.sahne, this.kam);
+    // Gece ve gündüz ışığı (sıcak güneş, serin gölge)
+    gece.value = 1 - gun;
+    this.gunes.intensity = 0.45 + 1.75 * gun; this.gunes.color.set(gun > 0.3 ? 0xfff0d2 : 0x9db4e8);
+    this.gok.intensity = 0.22 + 0.38 * gun; this.gok.color.set(gun > 0.2 ? 0xbcd7ff : 0x3b4f86); this.gok.groundColor.set(gun > 0.2 ? 0x6d6a4a : 0x171a26);
+    this.sahne.environmentIntensity = 0.07 + 0.2 * gun;
+    this.r.toneMappingExposure = 0.92 + 0.1 * (1 - gun);
+    for (const i of this.isiklar) i.intensity = 85 * (1 - gun);
+    this.lambalar.color.set(gun < 0.35 ? 0xfff3c4 : 0x475569); if (gun < 0.35) this.lambalar.color.multiplyScalar(4);
+    this.goku.uTop.value.set(0x070d22).lerp(new THREE.Color(0x2f6cb8), gun); this.goku.uHor.value.set(0x24304f).lerp(new THREE.Color(0xd5e6f2), gun); this.goku.uSun.value.copy(this.gunes.position).sub(this.gunes.target.position);
+    this.sahne.fog!.color.set(0x141b30).lerp(new THREE.Color(0xb9d0e2), gun);
+    this.sahne.traverse((o) => { const x = o as THREE.Mesh; if (!x.isMesh || x.userData.pbr) return; x.userData.pbr = true; x.material = Array.isArray(x.material) ? x.material.map(pbr) : pbr(x.material); });
+    this.besteci.render();
   }
 
   /** Ekrandaki kaydırmayı yere göre çevirip hedefi taşır. */
