@@ -2,8 +2,10 @@
  * Firma kimliği (renk, şerit, logo, slogan) ve otogar peronları.
  * Kimlik sadece görünüştür, oyunda avantaj vermez.
  */
-import type { City } from "@otobus/data";
+import { balance, type City } from "@otobus/data";
+import { sinirEkSureleri } from "./sinir.js";
 import type { Bus, Company, Trip, World } from "./types.js";
+import { HIZ, tahminiSureDk } from "./world.js";
 
 export const FIRMA_RENKLERI = [
   "#0284c7", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0d9488", "#db2777", "#ca8a04",
@@ -129,4 +131,67 @@ export function kalkisTablosu(w: World, sehirId: string, adet = 8): { seferId: s
   const ilk = out.slice(0, adet);
   for (const k of ilk) k.peron = seferPeronu(w, w.seferler.find((t) => t.id === k.seferId)!, sehirId);
   return ilk;
+}
+
+// ---------------------------------------------------------------- pano durumu
+
+/** Kalkışa bu kadar ve daha az dakika kala biniş, sonra son çağrı başlar. */
+export const BINIS_DK = 10;
+export const SON_CAGRI_DK = 2;
+
+export interface PanoDurumu { tur: "zamaninda" | "binis" | "rotar" | "sonCagri"; metin: string }
+
+/** Yoldaki seferin varışına kalan tahmini dakika (kalan yol, molalar, durak ve sınır beklemeleri; geçilmiş sınır sayılmaz). */
+function kalanYolDk(t: Trip): number {
+  const i = t.segment;
+  const seg = t.segmentKm.slice(i);
+  const ekDk = sinirEkSureleri(t.segmentKm.length, (t.sinirlar ?? []).filter((x) => !x.gecildi)).slice(i);
+  const feribot = (t.feribotSeg ?? []).filter((x) => x >= i).map((x) => x - i);
+  let dusulecek: number;
+  if (feribot.includes(0)) {
+    dusulecek = (t.segmentIlerlemeKm / seg[0]!) * balance.yurtDisi.feribotSuresiDk;
+  } else {
+    // Son moladan beri sürülen süre yola eklenip sonuçtan düşülür: sıradaki mola doğru yere denk gelir
+    const kmDk = (balance.filo.seyirHiziKmSa * HIZ[t.hiz].hiz) / 60;
+    seg[0] = seg[0]! - t.segmentIlerlemeKm + t.surusDk * kmDk;
+    dusulecek = t.surusDk;
+  }
+  return Math.max(1, Math.ceil(tahminiSureDk(seg, t.hiz, { ekDk, feribot }) - dusulecek) + t.beklemeDk + t.durakBeklemeKalanDk);
+}
+
+/** Otobüs bu seferden önceki işlerindeyse kalkış şehrine tahmini geliş dakikası; şimdiden oradaysa undefined. */
+function otobusGelisi(w: World, t: Trip): number | undefined {
+  let gelis: number | undefined;
+  const onceki: Trip[] = [];
+  for (const x of w.seferler) {
+    if (x === t || x.otobusId !== t.otobusId) continue;
+    if (x.durum === "yolda") gelis = w.dakika + kalanYolDk(x);
+    else if (x.durum === "satista" && x.kalkisDk < t.kalkisDk) onceki.push(x);
+  }
+  onceki.sort((a, b) => a.kalkisDk - b.kalkisDk);
+  for (const x of onceki) {
+    // Önceki sefer geç kalkarsa gecikmesi bu sefere de taşınır
+    const sure = x.planlananVarisDk - x.kalkisDk;
+    gelis = Math.max(gelis ?? 0, x.kalkisDk, w.dakika) + sure;
+  }
+  return gelis;
+}
+
+/**
+ * Kalkış tablosunda seferin durumu. Dünyayı değiştirmez, rastgelelik kullanmaz.
+ * Otobüs hâlâ başka seferdeyse ama yetişecekse biniş saatine kadar "Zamanında" yazar; o saatte hâlâ gelmediyse rötardır.
+ * Kalkmış, bitmiş, iptal ya da bulunamayan sefer tabloda yer almaz; bunlar için "zamaninda" döner.
+ */
+export function panoDurumu(w: World, seferId: string): PanoDurumu {
+  const t = w.seferler.find((x) => x.id === seferId);
+  if (!t || t.durum !== "satista") return { tur: "zamaninda", metin: "Zamanında" };
+  const kalan = t.kalkisDk - w.dakika;
+  const gelis = otobusGelisi(w, t);
+  const gecikme = Math.max(gelis ?? 0, w.dakika) - t.kalkisDk;
+  if (gecikme > 0 || (gelis !== undefined && kalan <= BINIS_DK)) {
+    return { tur: "rotar", metin: `Rötar ${Math.max(5, Math.ceil(gecikme / 5) * 5)} dk` };
+  }
+  if (kalan <= SON_CAGRI_DK) return { tur: "sonCagri", metin: "Son çağrı" };
+  if (kalan <= BINIS_DK) return { tur: "binis", metin: "Biniş" };
+  return { tur: "zamaninda", metin: "Zamanında" };
 }
