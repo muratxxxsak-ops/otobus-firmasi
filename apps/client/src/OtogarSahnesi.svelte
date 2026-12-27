@@ -2,7 +2,7 @@
   import { SEHIR_KARTLARI } from "@otobus/data";
   import {
     beklemedenGelisYolu, beklemeyeGidisYolu, bekleyenOtobusler, cikisYolu, firmaBasHarfleri, gelisYolu, geriManevra, kalkisTablosu, kapiNoktalari, OTOBUS_BOY, OTOBUS_EN, otogarBoyu, otogarDurumu, otogarPlani, otogarTipi,
-    parkYeri, peronSayisi, yolNoktasi, type OtogarPlani, type PlanNokta, type PerondakiOtobus, type PeronYeri, type World, type Yol,
+    panoDurumu, parkYeri, peronSayisi, yolNoktasi, type OtogarPlani, type PlanNokta, type PerondakiOtobus, type PeronYeri, type World, type Yol,
   } from "@otobus/sim-core";
   import Logo from "./Logo.svelte";
   import { anons, anonsSuruyor, ayarOku, ortamSesi, saatMetni, ses } from "./ses";
@@ -17,7 +17,7 @@
   const BOY_AD = { kucuk: "Küçük otogar", orta: "Orta boy otogar", buyuk: "Büyük otogar", dev: "Dev terminal" } as const;
   const TIP_AD = { duz: "düz peronlu", cift: "iki yanı peronlu", u: "U biçimli", halka: "avlulu", yay: "yay biçimli", yarimhalka: "yarım halka" } as const;
   const durum = $derived.by(() => { surum; return otogarDurumu(world, sehirId); });
-  const tablo = $derived.by(() => { surum; return kalkisTablosu(world, sehirId, 6); });
+  const tablo = $derived.by(() => { surum; return kalkisTablosu(world, sehirId, 6).map((k) => ({ ...k, pano: panoDurumu(world, k.seferId) })); });
   /** Bekleme alanındaki otobüsler: önce benimkiler, yer kadar. */
   const bekleyenler = $derived.by(() => {
     surum;
@@ -887,13 +887,14 @@
     <div class="ipucu">{mod3d ? "Kaydır · iki parmakla yakınlaştır, çevir, eğ · çift dokun" : "İki parmakla yakınlaştır · çift dokun"}</div>
   </div>
   <div class="tablo" aria-label="Kalkış tablosu">
-    <div class="baslik">KALKIŞLAR</div>
+    <div class="baslik"><span class="yer">KALKIŞLAR</span><span class="durum">DURUM</span><span class="peron">PERON</span></div>
     {#each tablo as k (k.seferId)}
       {@const f = firma(k.firmaId)}
       <div class="satir" class:benim={k.firmaId === firmaId}>
         <span class="saat">{saatMetni(k.saat)}</span>
         {#if f}<Logo kimlik={f.kimlik} harfler={firmaBasHarfleri(f)} boy={16} />{/if}
         <span class="yer">{world.sehirler[k.nereye]?.ad}</span>
+        <span class="durum {k.pano.tur}" class:hareketli={anim}>{k.pano.metin.toLocaleUpperCase("tr")}</span>
         <span class="peron">P{k.peron}</span>
       </div>
     {:else}
@@ -915,9 +916,20 @@
   .bekleme { position: absolute; left: 56px; top: 10px; font-size: 12px; font-weight: 600; color: #fff; background: rgba(15,23,42,.72); padding: 4px 8px; border-radius: 8px; pointer-events: none; z-index: 2; }
   .ipucu { position: absolute; right: 6px; bottom: 4px; font-size: 10px; color: #fff; opacity: .55; pointer-events: none; }
   .tablo { background: #0b0b0b; color: #fbbf24; font-family: ui-monospace, monospace; font-size: 12px; padding: 4px 8px; max-height: 28%; overflow-y: auto; }
-  .baslik { color: #f9fafb; font-weight: 700; letter-spacing: 2px; }
+  .baslik { display: flex; align-items: baseline; gap: 6px; color: #f9fafb; font-weight: 700; letter-spacing: 2px; }
+  .baslik .durum, .baslik .peron { font-size: 10px; letter-spacing: 0; color: #9ca3af; }
   .satir { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
   .satir.benim { color: #4ade80; }
-  .satir .yer { flex: 1; }
+  .yer { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .durum { flex: none; width: 94px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .peron { flex: none; width: 34px; text-align: right; }
+  .satir .durum { font-weight: 700; }
+  .zamaninda { color: #4ade80; }
+  .binis { color: #fde047; }
+  .sonCagri { color: #fb923c; }
+  .rotar { color: #f87171; }
+  .sonCagri.hareketli { animation: yanson 1s steps(1) infinite; }
+  @keyframes yanson { 60% { opacity: .2; } }
+  @media (prefers-reduced-motion: reduce) { .sonCagri.hareketli { animation: none; } }
   .satir.bos { opacity: .6; }
 </style>
