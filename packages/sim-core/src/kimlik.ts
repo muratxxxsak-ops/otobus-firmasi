@@ -73,16 +73,31 @@ function hash(s: string): number {
   return h >>> 0;
 }
 
-/** Bir şehrin otogarında şu an perondaki otobüsler. Her otobüs sefer kimliğinden türeyen peronu alır, doluysa bir sonrakini. */
+/** Otobüslerin sıradaki işi: yoldaysa -Infinity, değilse kalkmamış ilk seferinin planlanan saati. */
+function siradakiIsler(w: World): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const t of w.seferler) {
+    if (t.durum === "yolda") m.set(t.otobusId, -Infinity);
+    else if (t.durum === "satista") m.set(t.otobusId, Math.min(m.get(t.otobusId) ?? Infinity, t.kalkisDk));
+  }
+  return m;
+}
+
+/**
+ * Bir şehrin otogarında şu an perondaki otobüsler. Önceki seferinden henüz dönmemiş otobüs peronda sayılmaz
+ * (yoksa gelmemiş otobüs için kalkış ve son çağrı anonsu yapılır). Her otobüs sefer kimliğinden türeyen peronu alır, doluysa bir sonrakini.
+ */
 export function otogarDurumu(w: World, sehirId: string): PerondakiOtobus[] {
   const c = w.sehirler[sehirId];
   if (!c) return [];
   const n = peronSayisi(c);
+  const siradaki = siradakiIsler(w);
   const adaylar: (Omit<PerondakiOtobus, "peron"> & { giris: number })[] = [];
   for (const t of w.seferler) {
     const i = t.duraklar.indexOf(sehirId);
     if (i < 0 || t.durum === "iptal") continue;
     if (i === 0 && t.durum === "satista" && t.kalkisDk - w.dakika <= PERON_ONCE_DK) {
+      if (siradaki.get(t.otobusId)! < t.kalkisDk) continue;
       adaylar.push({ seferId: t.id, firmaId: t.firmaId, otobusId: t.otobusId, hal: "kalkacak", dk: Math.max(0, t.kalkisDk - w.dakika), nereye: t.duraklar[t.duraklar.length - 1]!, saat: t.kalkisDk, giris: t.kalkisDk - PERON_ONCE_DK });
     } else if (t.durum === "yolda" && i > 0 && i < t.duraklar.length - 1 && t.segment === i && t.segmentIlerlemeKm === 0 && t.durakBeklemeKalanDk > 0) {
       adaylar.push({ seferId: t.id, firmaId: t.firmaId, otobusId: t.otobusId, hal: "ara", dk: t.durakBeklemeKalanDk, nereye: t.duraklar[t.duraklar.length - 1]!, saat: w.dakika + t.durakBeklemeKalanDk, giris: w.dakika });
@@ -113,24 +128,34 @@ export function bekleyenOtobusler(w: World, sehirId: string, peronda = otogarDur
 }
 
 /** Seferin bu şehirdeki peronu (perondaysa), yoksa sefer kimliğinden beklenen peron. */
-export function seferPeronu(w: World, t: Trip, sehirId: string): number {
-  const p = otogarDurumu(w, sehirId).find((x) => x.seferId === t.id);
+export function seferPeronu(w: World, t: Trip, sehirId: string, peronda = otogarDurumu(w, sehirId)): number {
+  const p = peronda.find((x) => x.seferId === t.id);
   if (p) return p.peron;
   const c = w.sehirler[sehirId];
   return c ? (hash(t.id) % peronSayisi(c)) + 1 : 1;
 }
 
-/** Şehrin önümüzdeki kalkışları (kalkış tablosu). */
+/** Planlanan saati bundan çok geçmiş sefer tabloda gösterilmez (oyun dakikası). */
+export const TABLO_GECIKME_DK = 360;
+
+/**
+ * Şehrin kalkış tablosu: önümüzdeki kalkışlar ve saati geçtiği hâlde kalkmamış (rötarlı) seferler, planlanan saate göre sıralı.
+ * Rötarlılar, sırada başka kalkış varken listenin en fazla yarısını doldurur; yer yetmezse en eskiler düşer.
+ * Listede olmak "kalkıyor" demek değildir: durum için panoDurumu, peronda olanlar (ve anons) için otogarDurumu kullanılır.
+ */
 export function kalkisTablosu(w: World, sehirId: string, adet = 8): { seferId: string; firmaId: string; saat: number; nereye: string; peron: number }[] {
-  const out: { seferId: string; firmaId: string; saat: number; nereye: string; peron: number }[] = [];
+  const geciken: Trip[] = [], gelecek: Trip[] = [];
   for (const t of w.seferler) {
-    if (t.durum !== "satista" || t.duraklar[0] !== sehirId || t.kalkisDk < w.dakika) continue;
-    out.push({ seferId: t.id, firmaId: t.firmaId, saat: t.kalkisDk, nereye: t.duraklar[t.duraklar.length - 1]!, peron: 0 });
+    if (t.durum !== "satista" || t.duraklar[0] !== sehirId || t.kalkisDk < w.dakika - TABLO_GECIKME_DK) continue;
+    (t.kalkisDk < w.dakika ? geciken : gelecek).push(t);
   }
-  out.sort((a, b) => a.saat - b.saat);
-  const ilk = out.slice(0, adet);
-  for (const k of ilk) k.peron = seferPeronu(w, w.seferler.find((t) => t.id === k.seferId)!, sehirId);
-  return ilk;
+  const saateGore = (a: Trip, b: Trip) => a.kalkisDk - b.kalkisDk;
+  geciken.sort(saateGore);
+  gelecek.sort(saateGore);
+  const gecikenYeri = Math.min(geciken.length, Math.max(Math.floor(adet / 2), adet - gelecek.length));
+  const ilk = [...geciken.slice(geciken.length - gecikenYeri), ...gelecek.slice(0, adet - gecikenYeri)];
+  const peronda = otogarDurumu(w, sehirId);
+  return ilk.map((t) => ({ seferId: t.id, firmaId: t.firmaId, saat: t.kalkisDk, nereye: t.duraklar[t.duraklar.length - 1]!, peron: seferPeronu(w, t, sehirId, peronda) }));
 }
 
 // ---------------------------------------------------------------- pano durumu

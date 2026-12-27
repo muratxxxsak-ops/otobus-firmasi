@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { otobusMusaitlik, panoDurumu, sefer, type World } from "../src/index.js";
+import { kalkisTablosu, otobusMusaitlik, otogarDurumu, panoDurumu, sefer, TABLO_GECIKME_DK, type World } from "../src/index.js";
 import { ok, ornekDunya, runChecked } from "./helpers.js";
 
 /** İki sefer: otobüs 34-41 gider, sonra 41-34 döner. Olay çıkmaz, süreler tahmin edilebilir. */
@@ -85,5 +85,64 @@ describe("pano durumu", () => {
     expect(JSON.stringify(w)).toBe(once);
     expect(panoDurumu(w, "yok").tur).toBe("zamaninda");
     expect(panoDurumu(w, gidis).tur).toBe("zamaninda");
+  });
+});
+
+describe("kalkış tablosunda rötar", () => {
+  it("saati geçen ama kalkmamış sefer kalkana kadar listede kalır, kalkınca düşer", () => {
+    const { w, gidis, donus } = gidisDonus();
+    git(w, 80);
+    sefer(w, gidis)!.beklemeDk = 120;
+    const d = sefer(w, donus)!;
+    let gecikmeliDk = 0;
+    while (d.durum === "satista") {
+      expect(kalkisTablosu(w, "41").map((k) => k.seferId)).toEqual([donus]);
+      if (w.dakika > d.kalkisDk) {
+        gecikmeliDk++;
+        expect(kalkisTablosu(w, "41")[0]!.saat).toBe(d.kalkisDk);
+        expect(panoDurumu(w, donus).tur).toBe("rotar");
+      }
+      runChecked(w, 1);
+    }
+    expect(gecikmeliDk).toBeGreaterThan(30);
+    expect(kalkisTablosu(w, "41")).toEqual([]);
+  });
+
+  it("otobüsü gelmemiş sefer peronda sayılmaz: anons kaynağında hiç kalkacak görünmez", () => {
+    const { w, gidis, donus } = gidisDonus();
+    git(w, 80);
+    sefer(w, gidis)!.beklemeDk = 120;
+    while (sefer(w, gidis)!.durum === "yolda") {
+      expect(otogarDurumu(w, "41").some((o) => o.seferId === donus)).toBe(false);
+      runChecked(w, 1);
+    }
+  });
+
+  it("önceki seferi henüz başlamamış otobüs de sonraki şehrin peronunda görünmez; zamanında gelince görünür", () => {
+    const { w, gidis, donus } = gidisDonus();
+    w.dakika = 50;
+    sefer(w, donus)!.kalkisDk = 85;
+    expect(otogarDurumu(w, "41")).toEqual([]);
+    expect(otogarDurumu(w, "34").map((o) => o.seferId)).toEqual([gidis]);
+    const b = gidisDonus();
+    const d = sefer(b.w, b.donus)!;
+    git(b.w, d.kalkisDk - 1);
+    expect(otogarDurumu(b.w, "41").filter((o) => o.hal === "kalkacak").map((o) => [o.seferId, o.dk])).toEqual([[b.donus, 1]]);
+  });
+
+  it("çok eski kalıntı görünmez; rötarlılar listenin yarısını geçmez, en eskiler düşer", () => {
+    const { w, gidis } = gidisDonus();
+    const ornek = sefer(w, gidis)!;
+    w.dakika = 5000;
+    const kur = (saatler: number[]) => { w.seferler = saatler.map((x) => ({ ...structuredClone(ornek), id: `S${x}`, kalkisDk: 5000 + x })); };
+    const saatler = (adet?: number) => kalkisTablosu(w, "34", adet).map((k) => k.saat - 5000);
+    kur([-TABLO_GECIKME_DK - 1, -TABLO_GECIKME_DK, 10]);
+    expect(saatler()).toEqual([-TABLO_GECIKME_DK, 10]);
+    kur([-50, -40, -30, -20, -10, 0, 10, 20, 30, 40]);
+    expect(saatler(6)).toEqual([-30, -20, -10, 0, 10, 20]);
+    // Sırada az kalkış varsa boş yeri rötarlılar doldurur
+    kur([-50, -40, -30, -20, -10, 5]);
+    expect(saatler(6)).toEqual([-50, -40, -30, -20, -10, 5]);
+    expect(saatler(4)).toEqual([-30, -20, -10, 5]);
   });
 });
