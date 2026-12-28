@@ -195,8 +195,11 @@ export function memnuniyet(w: World, t: Trip, b: Bus): MemnuniyetSonucu {
   const ik = balance.ikram[t.ikram].etki[uzun ? 1 : 0];
   const vipYemekBekler = b.tip === "1+1" && t.ikram !== "yemek" ? -0.3 : 0;
   ekle(ik + vipYemekBekler, t.ikram === "yemek" ? "Yemek servisi harikaydı" : "İkramlar güzeldi", uzun ? "Bu kadar yolda bir bardak su bile verilmedi" : "İkram yetersizdi");
-  if (hostes) ekle((hostes.yildiz - 3) * 0.15, `Host ${hostes.ad.split(" ")[0]} çok ilgiliydi`, "Muavin ilgisizdi");
-  else if (uzun) ekle(-0.2, "", "Otobüste muavin yoktu");
+  if (hostes) {
+    const ilk = hostes.ad.split(" ")[0]!;
+    const unvan = (KADIN_ADLARI as readonly string[]).includes(ilk) ? "Hostes" : "Host";
+    ekle((hostes.yildiz - 3) * 0.15, `${unvan} ${ilk} çok ilgiliydi`, `${unvan} ${ilk} ilgisizdi`);
+  } else if (uzun) ekle(-0.2, "", "Otobüste host ya da hostes yoktu");
   if (sofor) ekle((sofor.yildiz - 3) * 0.1, "Şoför çok dikkatli sürdü", "Şoför sert fren yapıp durdu");
   if (b.durum < 60) ekle(-0.5 * ((60 - b.durum) / 60), "", "Otobüs çok eski ve bakımsızdı");
   if (t.hiz === "hizli") ekle(-k.hizliCeza, "", "Şoför çok hızlı sürdü, korktuk");
@@ -215,7 +218,7 @@ export function memnuniyet(w: World, t: Trip, b: Bus): MemnuniyetSonucu {
   }
   // Rötar ve yolda yaşananlar
   const gec = (t.varisDk ?? w.dakika) - t.planlananVarisDk;
-  if (gec > 15) ekle(-Math.min(1, Math.floor(gec / 30) * balance.olay.rotarCezaYarimSaat), "", `${Math.round(gec / 60 * 10) / 10} saat rötar yaptı`);
+  if (gec > 15) ekle(-Math.min(1, Math.floor(gec / 30) * balance.olay.rotarCezaYarimSaat), "", `${gec >= 60 ? `${Math.floor(gec / 60)} saat${gec % 60 >= 5 ? ` ${Math.round(gec % 60)} dakika` : ""}` : `${Math.round(gec)} dakika`} rötar yaptı`);
   else if (gec < -10) ekle(0.1, "Tam vaktinde, hatta erken vardık", "");
   if (t.olayEtkisi) ekle(t.olayEtkisi, "Yolda çıkan sorunu güzel çözdüler", "Yolda yaşananlar kabustu");
   p += range(w.rng, -0.3, 0.3);
@@ -226,8 +229,9 @@ export function memnuniyet(w: World, t: Trip, b: Bus): MemnuniyetSonucu {
   const olumlu = notlar.filter((n) => n.etki > 0.05 && n.iyi).sort((a, c) => c.etki - a.etki)[0];
   const olumsuz = notlar.filter((n) => n.etki < -0.05 && n.kotu).sort((a, c) => a.etki - c.etki)[0];
   const y = Math.round(puan);
-  if (olumsuz && (puan < 3.5 || chance(w.rng, 0.5))) yorumlar.push({ yildiz: Math.min(y, 3), metin: olumsuz.kotu });
-  if (olumlu && (puan >= 3 || yorumlar.length === 0)) yorumlar.push({ yildiz: Math.max(y, 3), metin: olumlu.iyi });
+  // Yorumun yıldızı hem genel puana hem yorumun konusunun ne kadar etkili olduğuna bağlı (hep 3 yıldız olmasın)
+  if (olumsuz && (puan < 3.5 || chance(w.rng, 0.5))) yorumlar.push({ yildiz: Math.max(1, Math.min(y, 3) - (olumsuz.etki < -0.4 ? 1 : 0) - (olumsuz.etki < -0.8 ? 1 : 0)), metin: olumsuz.kotu });
+  if (olumlu && (puan >= 3 || yorumlar.length === 0)) yorumlar.push({ yildiz: Math.min(5, Math.max(y, 3) + (olumlu.etki >= 0.3 && y >= 3 ? 1 : 0)), metin: olumlu.iyi });
   if (yorumlar.length === 0) yorumlar.push({ yildiz: y, metin: y >= 4 ? "Her şey yolundaydı, teşekkürler" : y <= 2 ? "Bir daha binmem" : "Fena değildi" });
   return { puan, yorumlar };
 }

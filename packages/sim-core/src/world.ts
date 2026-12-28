@@ -970,6 +970,8 @@ function seferBitir(w: World, t: Trip, f: Company): void {
   sadakatMaliyeti(w, f, t);
   t.durum = "tamamlandi";
   t.varisDk = w.dakika;
+  const sofor = w.personel.find((p) => p.id === t.soforId);
+  if (sofor) sofor.surus = { dk: t.surusDk, bitisDk: w.dakika };
   f.tasinanYolcu += t.biletler.filter((x) => !x.gelmeyecek).length;
   puanIsle(w, f, t, otobus(w, t.otobusId)!);
   seferGorevleri(w, f, t);
@@ -1021,7 +1023,9 @@ function kalkis(w: World, t: Trip): void {
   t.durum = "yolda";
   t.segment = 0;
   t.segmentIlerlemeKm = 0;
-  t.surusDk = 0;
+  // Şoför önceki seferden mola süresi kadar dinlenmeden çıkıyorsa direksiyon süresi kaldığı yerden sayılır
+  const sofor = w.personel.find((p) => p.id === t.soforId);
+  t.surusDk = sofor?.surus && w.dakika - sofor.surus.bitisDk < balance.olay.molaDk ? sofor.surus.dk : 0;
   hattiSurdur(w, t);
 }
 

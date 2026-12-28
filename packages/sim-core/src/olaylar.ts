@@ -102,6 +102,10 @@ export const OTO_KARAR_SECENEKLERI: Record<OtoKararTuru, { id: string; ad: strin
 export const OTO_KARAR_ADLARI: Record<OtoKararTuru, string> = { mola: "Mola zamanı", kaza: "Kaza", kapanma: "Yol kapandı", ariza: "Arıza" };
 
 function kartAc(w: World, t: Trip, f: Company, tur: OlayTuru, baslik: string, metin: string, secenekler: Secenek[], varsayilan: string, yeniId: (o: string) => string): void {
+  // Kartta hangi otobüs olduğu görünsün (plaka ve güzergâh)
+  const plaka = w.otobusler.find((b) => b.id === t.otobusId)?.plaka;
+  const nereye = w.sehirler[t.duraklar[t.duraklar.length - 1]!]?.ad;
+  if (plaka) baslik = `${baslik} · ${plaka}${nereye ? ` → ${nereye}` : ""}`;
   const kart: Kart = { id: yeniId("C"), firmaId: f.id, seferId: t.id, tur, baslik, metin, secenekler, varsayilan, sonDk: w.dakika + balance.olay.kartSuresiDk };
   if (!f.insan) {
     // Botlar ve oyuncu yokken: varsayılan seçenek hemen uygulanır.
@@ -110,6 +114,12 @@ function kartAc(w: World, t: Trip, f: Company, tur: OlayTuru, baslik: string, me
   }
   // Oyuncu bu kart türü için otomatik karar seçtiyse sorulmaz
   const oto = f.otoKarar?.[tur as OtoKararTuru];
+  // Tek seçenek varsa sormanın anlamı yok: hemen uygulanır (sonucu seferin olaylarına yazılır)
+  if (secenekler.length === 1) {
+    w.kartlar.push(kart);
+    kartUygula(w, kart, secenekler[0]!.id);
+    return;
+  }
   if (oto && secenekler.some((s) => s.id === oto)) {
     w.kartlar.push(kart);
     kartUygula(w, kart, oto);
@@ -214,6 +224,8 @@ export function olayBaslat(w: World, t: Trip, tur: DakikaOlayi, yeniId: (o: stri
   const sofor = w.personel.find((p) => p.id === t.soforId);
   const hostes = w.personel.find((p) => p.id === t.hostesId);
   const nerede = w.sehirler[t.duraklar[t.segment]!]!.ad + "-" + w.sehirler[t.duraklar[t.segment + 1]!]!.ad;
+  // Aynı seferde art arda radar ya da polis çevirmesi olmaz: son 90 dakikada aynısı olduysa geçilir
+  if ((tur === "radar" || tur === "polis") && t.olaylar.some((x) => x.tur === tur && w.dakika - x.dakika < 90)) return;
   switch (tur) {
     case "radar": {
       post(f, w.dakika, "ceza", -o.radarCezaTl, `Radar cezası (${nerede})`);

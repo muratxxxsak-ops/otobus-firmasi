@@ -99,7 +99,24 @@ describe("karar kartları", () => {
     const { w, t } = yoldaSefer(4);
     w.personel.find((p) => p.id === t.soforId)!.yildiz = 2;
     olayBaslat(w, t, "kapanma", yeniId(w));
-    expect(w.kartlar[0]!.secenekler.map((s) => s.id)).toEqual(["bekle"]);
+    // Tek seçenek kalınca sorulmaz: bekleme hemen uygulanır
+    expect(w.kartlar).toHaveLength(0);
+    expect(t.beklemeDk).toBeGreaterThan(0);
+    expect(t.olaylar.at(-1)?.metin).toBeTruthy();
+  });
+
+  it("şoför mola vermeden yeni sefere çıkarsa direksiyon süresi sürer, dinlenirse sıfırlanır", () => {
+    for (const [ara, beklenen] of [[10, 200], [balance.olay.molaDk + 5, 0]] as const) {
+      const d = ornekDunya(5);
+      const id = ok(d.w, { tip: "seferAc", firmaId: d.firmaId, otobusId: d.otobusler[0]!, duraklar: ["34", "6"], kalkisDk: 30, hiz: "normal" });
+      const sofor = d.w.personel.find((p) => p.id === otobus(d.w, d.otobusler[0]!)!.soforId)!;
+      sofor.surus = { dk: 200, bitisDk: 30 - ara };
+      runChecked(d.w, 31);
+      const t = sefer(d.w, id)!;
+      expect(t.durum).toBe("yolda");
+      expect(t.surusDk, `ara ${ara} dk`).toBeGreaterThanOrEqual(beklenen);
+      expect(t.surusDk, `ara ${ara} dk`).toBeLessThan(beklenen + 5);
+    }
   });
 
   it("bot firmaların kartı beklemez, hemen varsayılanla çözülür", () => {

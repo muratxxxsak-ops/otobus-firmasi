@@ -449,7 +449,7 @@ export class Otogar3D {
     const W = this.tuval.clientWidth, H = this.tuval.clientHeight;
     if (this.tuval.width !== Math.round(W * this.r.getPixelRatio()) || this.tuval.height !== Math.round(H * this.r.getPixelRatio())) {
       this.r.setSize(W, H, false); this.kam.aspect = W / Math.max(1, H); this.kam.updateProjectionMatrix();
-      if (!this.sigdi) { this.sigdi = true; this.uzak = this.sigdir(); }
+      if (!this.sigdi) { this.sigdi = true; this.uzak = this.sigdir() * (this.kam.aspect < 1 ? 0.62 : 0.85); }
     }
     // Gün ışığı: gece kararır
     const saat = ((this.saatZorla ?? k.saat) / 60) % 24;

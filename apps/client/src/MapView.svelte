@@ -5,7 +5,7 @@
 
   let { world, firmaId, secili = [], onSehir, onOtogar, takip = "", onTakipBitti, durgun = false }: {
     world: World; firmaId: string; secili?: string[]; onSehir: (id: string) => void;
-    onOtogar?: (id: string) => void; takip?: string; onTakipBitti?: () => void;
+    onOtogar?: (id: string) => void; takip?: string; onTakipBitti?: (kendiliginden?: boolean) => void;
     /** Harita bir sahnenin arkasında kalınca otobüsleri yeniden çizmez (pil ve akıcılık için). */
     durgun?: boolean;
   } = $props();
@@ -373,7 +373,8 @@
     // Takip modu: kamera seçilen otobüsü izler
     if (takip) {
       const t = world.seferler.find((x) => x.id === takip);
-      if (!t || t.durum !== "yolda") { onTakipBitti?.(); return; }
+      // Sefer bitince App sıradaki seferine (dönüş) geçer; o kalkana kadar kamera otobüsün beklediği şehirde kalır
+      if (!t || (t.durum !== "yolda" && t.durum !== "satista")) { onTakipBitti?.(true); return; }
       if (harita.getZoom() < 9) harita.setZoom(9);
     }
   }
@@ -474,7 +475,10 @@
       if (takip) {
         const t = world.seferler.find((x) => x.id === takip);
         // Yakınlaştırma sürerken merkez değiştirilmez: jumpTo yakınlaşma animasyonunu keser
-        if (t && t.durum === "yolda" && !harita.isZooming() && !harita.isRotating()) harita.jumpTo({ center: gorunenNokta(t) as [number, number] });
+        if (t && !harita.isZooming() && !harita.isRotating()) {
+          if (t.durum === "yolda") harita.jumpTo({ center: gorunenNokta(t) as [number, number] });
+          else if (t.durum === "satista") { const c = world.sehirler[t.duraklar[0]!]; if (c) harita.jumpTo({ center: [c.lon, c.lat] }); }
+        }
       }
     };
     kare = requestAnimationFrame(kareDongu);
@@ -508,11 +512,17 @@
 </div>
 
 <style>
-  .kap { position: relative; width: 100%; height: 100%; }
+  .kap { position: relative; width: 100%; height: 100%; container-type: size; }
   .harita { position: absolute; inset: 0; background: #dfe7ef; }
   .kontrol { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
   .otogar-dugme { position: absolute; left: 8px; bottom: 30px; z-index: 2; background: #111827; color: #fbbf24; border: 1px solid #fbbf24; padding: 6px 10px; font-weight: 700; }
   .kontrol.dag-dugme { right: 60px; }
   .kontrol button.acik { background: #16a34a; border-color: #16a34a; }
   .kontrol button { width: 46px; height: 46px; padding: 0; font-size: 26px; font-weight: 700; background: #f59e0b; color: #111827; border-color: #f59e0b; }
+  /* Harita alçakken düğmeler küçülür, alttaki haber bandının üstüne binmez */
+  @container (max-height: 250px) {
+    .kontrol { gap: 4px; top: 6px; }
+    .kontrol button { width: 36px; height: 36px; min-height: 36px; font-size: 20px; }
+    .kontrol.dag-dugme { right: 48px; }
+  }
 </style>

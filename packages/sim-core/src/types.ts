@@ -235,6 +235,8 @@ export interface Personel {
   otobusId?: string;
   /** Otobüs yoldayken yapılan atama: otobüs bir şehre varınca binecek. */
   bekledigiOtobusId?: string;
+  /** Şoförün son seferdeki kesintisiz sürüşü: mola süresi dolmadan yeni sefere çıkarsa yorgunluk sürer. */
+  surus?: { dk: number; bitisDk: number };
 }
 
 export interface Haber {
