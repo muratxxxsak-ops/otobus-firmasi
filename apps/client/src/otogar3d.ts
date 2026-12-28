@@ -140,6 +140,54 @@ function otobusKalibi(): Map<Yuva, THREE.BufferGeometry> {
   return kalip;
 }
 
+/** Peron numarası: koyu yuvarlak üstünde sarı rakam (2D ile aynı). */
+function peronNoDokusu(no: number): THREE.CanvasTexture {
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  const x = c.getContext("2d")!;
+  x.fillStyle = "rgba(15,23,42,.8)"; x.beginPath(); x.arc(32, 32, 30, 0, Math.PI * 2); x.fill();
+  x.fillStyle = "#facc15"; x.font = "800 38px system-ui"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(String(no), 32, 34);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+/** Blender'da kodla kurulan otobüs (public/modeller/otobus.glb, tools/model/otobus.py): yüklenince kalıbın gövde,
+ *  cam, teker parçaları onunla değişir; firma boyası dokusu, tabela ve far yuvaları aynı kalır. */
+let glbKalip: Map<Yuva, THREE.BufferGeometry> | null = null;
+let glbSoz: Promise<void> | null = null;
+function glbOtobusYukle(): Promise<void> {
+  if (glbSoz) return glbSoz;
+  const y = new GLTFLoader(); y.setMeshoptDecoder(MeshoptDecoder);
+  const YUVA: Record<string, Yuva | null> = { govde: "boya", cam: "cam", teker: "teker", jant: "gri", far: "far", stop: "siyah", metal: "gri", koyu: "siyah" };
+  glbSoz = y.loadAsync((import.meta.env.BASE_URL ?? "/") + "modeller/otobus.glb").then((g) => {
+    g.scene.updateMatrixWorld(true);
+    const l = new Map<Yuva, THREE.BufferGeometry[]>();
+    g.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      const yuva = YUVA[(mats[0]?.name ?? "").toLowerCase()] ?? "gri";
+      if (!yuva) return;
+      // Sıkıştırılmış (tamsayı) öznitelikleri düz sayıya çevir, dünya konumuna taşı
+      const kaynak = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry;
+      const ng = new THREE.BufferGeometry();
+      for (const ad of ["position", "normal", "uv"] as const) {
+        const a = kaynak.getAttribute(ad) as THREE.BufferAttribute | undefined;
+        const k = ad === "uv" ? 2 : 3, n = kaynak.getAttribute("position").count, arr = new Float32Array(n * k);
+        if (a) for (let i = 0; i < n; i++) { arr[i * k] = a.getX(i); arr[i * k + 1] = a.getY(i); if (k === 3) arr[i * k + 2] = a.getZ(i); }
+        ng.setAttribute(ad, new THREE.BufferAttribute(arr, k));
+      }
+      ng.applyMatrix4(m.matrixWorld);
+      if (!kaynak.getAttribute("normal")) ng.computeVertexNormals();
+      (l.get(yuva) ?? l.set(yuva, []).get(yuva)!).push(ng);
+    });
+    const eski = otobusKalibi();
+    const yeni = new Map<Yuva, THREE.BufferGeometry>();
+    for (const [yv, gs] of l) { const mg = mergeGeometries(gs); if (mg) yeni.set(yv, mg); }
+    for (const yv of ["desen", "tabela", "kapiCam"] as Yuva[]) { const e = eski.get(yv); if (e && yv !== "kapiCam") yeni.set(yv, e); }
+    if (yeni.get("boya") && yeni.get("teker")) glbKalip = yeni;
+  }).catch((e) => { console.warn("otobüs modeli yüklenemedi, kalıp kullanılıyor", e); });
+  return glbSoz;
+}
+
 function sekil(p: PlanNokta[]): THREE.Shape {
   const s = new THREE.Shape();
   p.forEach((q, i) => (i ? s.lineTo(q.x, q.y) : s.moveTo(q.x, q.y)));
@@ -160,6 +208,35 @@ function yerMalzemesi(renk: string | number, normalGuc = 0.6): THREE.MeshStandar
   if (normalGuc > 0) { const n = asfaltNormal(); n.repeat.set(1 / 24, 1 / 24); m.normalMap = n; m.normalScale.set(normalGuc, normalGuc); }
   return m;
 }
+function icindeMi(q: PlanNokta, c: PlanNokta[]): boolean {
+  let ic = false;
+  for (let i = 0, j = c.length - 1; i < c.length; j = i++) { const a = c[i]!, b = c[j]!; if (a.y > q.y !== b.y > q.y && q.x < ((b.x - a.x) * (q.y - a.y)) / (b.y - a.y) + a.x) ic = !ic; }
+  return ic;
+}
+/** Cadde lambası direği gişe ağzına, taksi cebine ya da meydana düşmesin. */
+function caddeLambasi(p: OtogarPlani, x: number): boolean {
+  const y = p.yol.y - p.yol.genislik / 2 - 6;
+  if (kaldirimAcikliklari(p).some((a) => Math.abs(a - x) < 24)) return false;
+  return ![...(p.meydanlar ?? []), ...(p.taksiYollari ?? [])].some((m) => icindeMi({ x, y }, m) || icindeMi({ x, y: y - 8 }, m));
+}
+/** Çokgenin dönme yönü: dış normal (-dy, dx) ise 1, değilse -1. */
+function poligonYonu(p: PlanNokta[]): number {
+  let a = 0;
+  for (let i = 0; i < p.length; i++) { const q = p[i]!, r = p[(i + 1) % p.length]!; a += q.x * r.y - r.x * q.y; }
+  return a > 0 ? -1 : 1;
+}
+/** Çokgeni d kadar dışa genişletir (köşe normallerinin ortalamasıyla). */
+function disaKaydir(p: PlanNokta[], d: number): PlanNokta[] {
+  const y = poligonYonu(p), n = p.length;
+  return p.map((q, i) => {
+    const a = p[(i - 1 + n) % n]!, b = p[(i + 1) % n]!;
+    const n1 = norm(-(q.y - a.y), q.x - a.x), n2 = norm(-(b.y - q.y), b.x - q.x);
+    let mx = n1.x + n2.x, my = n1.y + n2.y; const L = Math.hypot(mx, my) || 1; mx /= L; my /= L;
+    const k = Math.max(0.5, mx * n1.x + my * n1.y);
+    return { x: q.x + (mx * d * y) / k, y: q.y + (my * d * y) / k };
+  });
+}
+function norm(x: number, y: number) { const L = Math.hypot(x, y) || 1; return { x: x / L, y: y / L }; }
 /** Aynı geometriden çok kopya: tek çizim çağrısı. */
 function kopyalar(geo: THREE.BufferGeometry, mat: THREE.Material, matrisler: THREE.Matrix4[], golge = false): THREE.InstancedMesh {
   const m = new THREE.InstancedMesh(geo, mat, Math.max(1, matrisler.length));
@@ -335,7 +412,7 @@ export class Otogar3D {
     for (const q of p.peronlar) {
       const u = BOY + 8, tx = -q.n.y, ty = q.n.x;
       for (const sg of [-1, 1]) peronCizgi.push(yerde(q.c.x + tx * 10.5 * sg + q.n.x * u / 2, 0.8, q.c.y + ty * 10.5 * sg + q.n.y * u / 2, -Math.atan2(q.n.y, q.n.x)));
-      const no = new THREE.Sprite(new THREE.SpriteMaterial({ map: yaziDokusu(String(q.no), 64, 64, "#facc15", "rgba(0,0,0,0)", "800 44px system-ui"), transparent: true }));
+      const no = new THREE.Sprite(new THREE.SpriteMaterial({ map: peronNoDokusu(q.no), transparent: true, alphaTest: 0.05, depthWrite: false }));
       no.scale.set(10, 10, 1);
       no.position.set(q.c.x + q.n.x * (u + 7), 3, q.c.y + q.n.y * (u + 7));
       s.add(no);
@@ -358,15 +435,46 @@ export class Otogar3D {
       }
     }
     if (direkler.length) s.add(kopyalar(direk, direkM, direkler, true));
-    // Bina: cam cepheli gövde, beyaz çatı
+    // Bina: taş kaide, cam cephe (alüminyum dikmeler ve kat bandı), taşan saçaklı, yivli metal çatı
     const cephe = this.cephe;
+    const tasM = yerMalzemesi("#d6d0c4", 0.4), alinM = yerMalzemesi("#f1ede4", 0);
+    const dikmeM = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.8, roughness: 0.3 });
+    const catiM = new THREE.MeshStandardMaterial({ color: p.catiRenk ?? "#e7e5e4", metalness: 0.35, roughness: 0.45 });
+    const yivM = new THREE.MeshStandardMaterial({ color: new THREE.Color(p.catiRenk ?? "#e7e5e4").multiplyScalar(0.78), metalness: 0.4, roughness: 0.4 });
+    const dikmeler: THREE.Matrix4[] = [], bantlar: THREE.Matrix4[] = [], yivler: THREE.Matrix4[] = [];
+    const q4 = new THREE.Quaternion(), yukari = new THREE.Vector3(0, 1, 0), bir = new THREE.Vector3(1, 1, 1);
     for (const b of p.binalar) {
-      s.add(zemin(b, 0, 34, cephe));
-      // Çatı ve alın bandı düz (pürüz haritası yalnız yerde)
-      s.add(zemin(b, 34, 3, yerMalzemesi(p.catiRenk ?? "#e7e5e4", 0)));
-      // Çatı saçağının altında açık renk alın bandı
-      s.add(zemin(b, 26, 8, yerMalzemesi("#f1ede4", 0)));
+      s.add(zemin(b, 0, 3, tasM));
+      s.add(zemin(b, 3, 23, cephe));
+      s.add(zemin(disaKaydir(b, 0.4), 26, 7, alinM));
+      // Çatı: her yandan 5 birim taşar, kenarı pahlı
+      const cati = disaKaydir(b, 5);
+      const cg = new THREE.ExtrudeGeometry(sekil(cati), { depth: 2.4, bevelEnabled: true, bevelThickness: 1, bevelSize: 1.2, bevelSegments: 2 });
+      cg.rotateX(Math.PI / 2); cg.translate(0, 33 + 2.4 + 1, 0);
+      const cm = new THREE.Mesh(cg, catiM); cm.castShadow = true; cm.receiveShadow = true; s.add(cm);
+      const alan = Math.abs(b.reduce((t, q, i) => { const r = b[(i + 1) % b.length]!; return t + q.x * r.y - r.x * q.y; }, 0) / 2);
+      for (let i = 0; i < b.length; i++) {
+        const a = b[i]!, c = b[(i + 1) % b.length]!, L = Math.hypot(c.x - a.x, c.y - a.y);
+        if (L < 0.5) continue;
+        const aci = -Math.atan2(c.y - a.y, c.x - a.x);
+        q4.setFromAxisAngle(yukari, aci);
+        // Dikmeler her ~6 birimde (cam panel), kat bandı kenar boyunca
+        for (let t = 0; t < L; t += 6) {
+          dikmeler.push(new THREE.Matrix4().compose(new THREE.Vector3(a.x + (c.x - a.x) * t / L, 14.5, a.y + (c.y - a.y) * t / L), q4, bir));
+        }
+        bantlar.push(new THREE.Matrix4().compose(new THREE.Vector3((a.x + c.x) / 2, 14.5, (a.y + c.y) / 2), q4, new THREE.Vector3(L + 0.6, 1, 1)));
+        // Çatı yivleri: kenara dik, saçaktan içeri
+        const ic = Math.min(14, Math.sqrt(alan) * 0.3);
+        const nx = -(c.y - a.y) / L, ny = (c.x - a.x) / L, dis = poligonYonu(b);
+        for (let t = 2; t < L; t += 4) {
+          const x = a.x + (c.x - a.x) * t / L - nx * dis * (ic / 2 - 4), y = a.y + (c.y - a.y) * t / L - ny * dis * (ic / 2 - 4);
+          yivler.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 37.2, y), q4, new THREE.Vector3(1, 1, ic)));
+        }
+      }
     }
+    if (dikmeler.length) s.add(kopyalar(new THREE.BoxGeometry(0.7, 23, 0.9), dikmeM, dikmeler, true));
+    if (bantlar.length) s.add(kopyalar(new THREE.BoxGeometry(1, 1.1, 1.3), dikmeM, bantlar));
+    if (yivler.length) s.add(kopyalar(new THREE.BoxGeometry(0.6, 0.6, 1), yivM, yivler));
     // Çatıda kırmızı yazılı tabela
     const t = p.tabela;
     const gen = ad.length * t.boy * 0.75 + 20;
@@ -383,7 +491,7 @@ export class Otogar3D {
     const agac = (x: number, y: number, r: number) => { agaclar.push({ x, y, r }); };
     {
       const dl: THREE.Matrix4[] = [], al: THREE.Matrix4[] = [];
-      for (let x = 33; x < p.W; x += 92) { dl.push(yerde(x, 15, y0 - 3)); al.push(yerde(x, 30, y0 - 1)); }
+      for (let x = 33; x < p.W; x += 92) if (caddeLambasi(p, x)) { dl.push(yerde(x, 15, y0 - 3)); al.push(yerde(x, 30, y0 - 1)); }
       if (dl.length) s.add(kopyalar(new THREE.CylinderGeometry(0.5, 0.7, 30, 6), direkM, dl, true), kopyalar(new THREE.BoxGeometry(5, 1, 2.4), this.lambalar, al));
     }
     for (let x = 10; x < p.W; x += 46) agac(x, p.yol.y + p.yol.genislik / 2 + 9, 6);
@@ -456,7 +564,7 @@ export class Otogar3D {
       let j = 0;
       const ekle = (x: number, y: number) => { mt.makeTranslation(x, 13, y); koni.setMatrixAt(j, mt); mt.makeTranslation(x, 0.9, y); leke.setMatrixAt(j, mt); j++; };
       for (const l of z.lambalar) ekle(l.x, l.y);
-      for (let x = 33; x < p.W; x += 92) ekle(x, y0 - 6);
+      for (let x = 33; x < p.W; x += 92) if (caddeLambasi(p, x)) ekle(x, y0 - 6);
       koni.count = leke.count = j; koni.renderOrder = leke.renderOrder = 5; s.add(koni, leke);
     }
     // Bayrak direkleri ve bayraklar
@@ -676,7 +784,7 @@ export class Otogar3D {
 
   private otobusYap(o: Otobus3D): OtobusKaydi {
     const g = new THREE.Group(), govdeG = new THREE.Group();
-    const kalip = otobusKalibi();
+    const kalip = glbKalip ?? otobusKalibi();
     const malz: Record<Yuva, THREE.Material> = {
       boya: this.renk(o.renk), cam: this.ortak.cam, kapiCam: this.ortak.kapiCam, siyah: this.ortak.siyah, gri: this.ortak.gri,
       tabela: this.ortak.tabela, far: this.farM, desen: this.boyaDokusu(o.renk, o.serit, o.harf), teker: this.ortak.siyah,
@@ -688,7 +796,7 @@ export class Otogar3D {
     g.add(govdeG);
     // Jantlar ayrı ayrı döner
     const jantlar: THREE.Mesh[] = [];
-    for (const [x, z] of TEKER_YERLERI) { const j = new THREE.Mesh(this.ortak.jant, this.ortak.jantM); j.position.set(x, 2.1, z); g.add(j); jantlar.push(j); }
+    if (!glbKalip) for (const [x, z] of TEKER_YERLERI) { const j = new THREE.Mesh(this.ortak.jant, this.ortak.jantM); j.position.set(x, 2.1, z); g.add(j); jantlar.push(j); }
     // Stop lambaları: iki lamba tek parça, renk her karede ayarlanır
     const fren = new THREE.MeshBasicMaterial({ color: 0x7f1d1d });
     const frenGeo = mergeGeometries([-EN / 2 + 1.5, EN / 2 - 1.5].map((z) => new THREE.BoxGeometry(0.3, 2.5, 1.6).translate(-BOY / 2 - 0.8, 6, z)))!;
@@ -787,6 +895,8 @@ export class Otogar3D {
     // Hazır araba modelleri yüklenince otoparktaki kutuların yerine geçer
     if (!this.modelIstendi) {
       this.modelIstendi = true;
+      // Blender otobüsü gelince sahnedeki otobüsler yeniden kurulur
+      glbOtobusYukle().then(() => { if (!glbKalip) return; for (const b of this.otobusler.values()) this.sahne.remove(b.g); this.otobusler.clear(); });
       modelleriYukle().then((m) => {
         this.modeller = m;
         for (const p of this.parkKutulari) {
