@@ -5,11 +5,17 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { OtogarPlani, PlanNokta } from "@otobus/sim-core";
+import { esnafYerleri } from "./esnaf";
+import { bayrakCiz, kaldirimAcikliklari, zeminBilgisi, zeminCiz } from "./zemin";
+
+const BX = 10, BY = 7;
 
 export interface Otobus3D { id: string; x: number; y: number; aci: number; renk: string; serit: string; harf: string; benim: boolean; fren: boolean; geri: boolean; bagaj: boolean }
 export interface Kisi3D { x: number; y: number; aci: number; renk: string; yuruyor: boolean; adim: number }
 export interface Araba3D { x: number; y: number; aci: number; renk: string }
-export interface Kare { otobusler: Otobus3D[]; kisiler: Kisi3D[]; arabalar: Araba3D[]; saat: number; /** Gişe bariyerlerinin açıklığı 0-1. */ giseler?: number[] }
+/** Peron LED tabelası: kalkacak otobüsün istikameti ve saati. */
+export interface Tabela3D { peron: number; ust: string; alt: string; kirmizi: boolean }
+export interface Kare { otobusler: Otobus3D[]; kisiler: Kisi3D[]; arabalar: Araba3D[]; saat: number; /** Gişe bariyerlerinin açıklığı 0-1. */ giseler?: number[]; tabelalar?: Tabela3D[] }
 
 const BOY = 48, EN = 12, YUK = 14;
 
@@ -91,6 +97,26 @@ function yaziDokusu(metin: string, gen: number, yuk: number, renk: string, zemin
   return t;
 }
 
+let lekeD: THREE.CanvasTexture | null = null;
+function lekeDokusu(): THREE.CanvasTexture {
+  if (lekeD) return lekeD;
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  const x = c.getContext("2d")!, g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(1, "rgba(255,255,255,0)");
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  return (lekeD = new THREE.CanvasTexture(c));
+}
+/** Peron LED tabelası dokusu: siyah zemin, amber yazı. */
+function ledDokusu(ust: string, alt: string, kirmizi: boolean): THREE.CanvasTexture {
+  const c = document.createElement("canvas"); c.width = 256; c.height = 96;
+  const x = c.getContext("2d")!;
+  x.fillStyle = "#0b0f19"; x.fillRect(0, 0, 256, 96); x.strokeStyle = "#475569"; x.lineWidth = 6; x.strokeRect(3, 3, 250, 90);
+  x.fillStyle = kirmizi ? "#f87171" : "#fbbf24"; x.font = "700 34px ui-monospace, monospace"; x.textAlign = "center"; x.textBaseline = "middle";
+  x.fillText(ust, 128, 30); x.fillText(alt, 128, 70);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export class Otogar3D {
   private r: THREE.WebGLRenderer;
   private sahne = new THREE.Scene();
@@ -119,6 +145,12 @@ export class Otogar3D {
   private yolArabalari: { ad: ModelAdi; o: THREE.Object3D }[] = [];
   private parkKutulari: { m: THREE.Mesh; ad: ModelAdi; aci: number }[] = [];
   private lambalar: THREE.MeshBasicMaterial = new THREE.MeshBasicMaterial({ color: 0x475569 });
+  /** Gece lamba altındaki puslu ışık konisi ve yerdeki ışık lekesi (gündüz görünmez). */
+  private isikKonisi = new THREE.MeshBasicMaterial({ color: 0xffe3a3, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  private isikLekesi = new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, map: lekeDokusu() });
+  private ledler = new Map<number, { s: THREE.Sprite; metin: string }>();
+  /** Bayraklar: Verlet ile rüzgârda dalgalanan kumaş (sol sütun direğe bağlı). */
+  private bayraklar: { geo: THREE.PlaneGeometry; p: Float32Array; o: Float32Array; ust: THREE.Vector3; w: number; h: number }[] = [];
   /** Test ve tanıtım için saat zorlanabilir (dakika). */
   saatZorla: number | null = null;
   /** Kamera: hedef nokta, uzaklık, yön ve eğim. */
@@ -170,7 +202,16 @@ export class Otogar3D {
     s.add(zemin([{ x: -D, y: y0 }, { x: p.W + D, y: y0 }, { x: p.W + D, y: y1 }, { x: -D, y: y1 }], 0, 0.6, "#2b2d31"));
     const cizgi = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     for (let x = -400; x < p.W + 400; x += 18) { const c = new THREE.Mesh(new THREE.PlaneGeometry(10, 0.9).rotateX(-Math.PI / 2), cizgi); c.position.set(x, 0.75, p.yol.y); s.add(c); }
-    for (const a of p.avlular) s.add(zemin(a, 0.6, 0.1, "#3a3d43"));
+    // Avlu zemini: 2D ile aynı çizim (çimen, bordürlü asfalt yollar, şerit çizgileri, meydan) doku olarak
+    {
+      const yolUst = p.yol.y - p.yol.genislik / 2, olcek = 2;
+      const zc = document.createElement("canvas"); zc.width = Math.ceil(p.W * olcek); zc.height = Math.ceil(yolUst * olcek);
+      const x = zc.getContext("2d")!; x.scale(olcek, olcek); zeminCiz(x, p);
+      const t = new THREE.CanvasTexture(zc); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+      const g = new THREE.PlaneGeometry(p.W, yolUst).rotateX(-Math.PI / 2);
+      const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: t, transparent: true }));
+      m.position.set(p.W / 2, 0.66, yolUst / 2); m.receiveShadow = true; s.add(m);
+    }
     // Bekleme (park) alanı ve çizgileri
     s.add(zemin(p.bekleme.alan, 0.6, 0.12, "#34373d"));
     {
@@ -248,7 +289,7 @@ export class Otogar3D {
     for (let x = 33; x < p.W; x += 46) tarhlar.push({ x, y: p.yol.y + p.yol.genislik / 2 + 10, en: 9, boy: 4, h: 0 });
     // Yolun üst kenarında bordürlü kaldırım (gişe ağızlarında açık)
     {
-      const acik = p.giseler.map((g) => g.x).sort((a, b) => a - b);
+      const acik = kaldirimAcikliklari(p);
       const kaldirimM = new THREE.MeshLambertMaterial({ color: 0xd6d3cb });
       let bas = -400;
       const parca = (x0: number, x1: number) => {
@@ -298,6 +339,87 @@ export class Otogar3D {
         cicek.setMatrixAt(j, mt); cicek.setColorAt(j, renk[(((i + Math.round(t.x)) % renk.length) + renk.length) % renk.length]!); j++;
       }
       cicek.frustumCulled = false; s.add(cicek);
+    }
+    // Avludaki ağaçlık: tek çizimde yüzlerce kopya (instancing)
+    {
+      const z = zeminBilgisi(p);
+      const ag = z.agaclar;
+      const govdeI = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.8, 1, 1, 6), govde, ag.length);
+      const tacI = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), ag.length);
+      const mt = new THREE.Matrix4(), yesil = [0x3f7a45, 0x2f6b3a, 0x4d8a4a, 0x386f3f].map((c) => new THREE.Color(c));
+      ag.forEach((a, i) => {
+        mt.makeScale(1, a.r * 1.2, 1).setPosition(a.x, a.r * 0.6, a.y); govdeI.setMatrixAt(i, mt);
+        mt.makeScale(a.r, a.r * 1.1, a.r).setPosition(a.x, a.r * 1.75, a.y); tacI.setMatrixAt(i, mt);
+        tacI.setColorAt(i, yesil[i % yesil.length]!);
+      });
+      govdeI.castShadow = tacI.castShadow = true; s.add(govdeI, tacI);
+      // Aydınlatma direkleri: gece başı yanar, altına puslu ışık konisi düşer
+      const L = z.lambalar.length + Math.ceil(p.W / 92);
+      const direkI = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.45, 0.6, 26, 6), direkM, z.lambalar.length);
+      const basI = new THREE.InstancedMesh(new THREE.BoxGeometry(4.5, 1, 2.2), this.lambalar, z.lambalar.length);
+      z.lambalar.forEach((l, i) => { mt.makeTranslation(l.x, 13, l.y); direkI.setMatrixAt(i, mt); mt.makeTranslation(l.x, 26, l.y); basI.setMatrixAt(i, mt); });
+      direkI.castShadow = true; s.add(direkI, basI);
+      const koni = new THREE.InstancedMesh(new THREE.ConeGeometry(13, 25, 20, 1, true), this.isikKonisi, L);
+      const leke = new THREE.InstancedMesh(new THREE.CircleGeometry(16, 24).rotateX(-Math.PI / 2), this.isikLekesi, L);
+      let j = 0;
+      const ekle = (x: number, y: number) => { mt.makeTranslation(x, 13, y); koni.setMatrixAt(j, mt); mt.makeTranslation(x, 0.9, y); leke.setMatrixAt(j, mt); j++; };
+      for (const l of z.lambalar) ekle(l.x, l.y);
+      for (let x = 33; x < p.W; x += 92) ekle(x, y0 - 6);
+      koni.count = leke.count = j; koni.renderOrder = leke.renderOrder = 5; s.add(koni, leke);
+    }
+    // Bayrak direkleri ve bayraklar
+    {
+      const bc = document.createElement("canvas"); bc.width = 240; bc.height = 160; bayrakCiz(bc.getContext("2d")!, 240, 160);
+      const bt = new THREE.CanvasTexture(bc); bt.colorSpace = THREE.SRGBColorSpace;
+      const bm = new THREE.MeshLambertMaterial({ map: bt, side: THREE.DoubleSide });
+      const pm = new THREE.MeshPhongMaterial({ color: 0xe5e7eb, shininess: 90 });
+      for (const b of zeminBilgisi(p).bayraklar) {
+        const d = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, b.boy, 8), pm); d.position.set(b.x, b.boy / 2, b.y); d.castShadow = true; s.add(d);
+        const top = new THREE.Mesh(new THREE.SphereGeometry(0.7, 8, 6), pm); top.position.set(b.x, b.boy + 0.5, b.y); s.add(top);
+        const w = b.boy * 0.42, h = w / 1.5;
+        const geo = new THREE.PlaneGeometry(w, h, BX - 1, BY - 1);
+        const ust = new THREE.Vector3(b.x, b.boy - 0.5, b.y);
+        const pa = new Float32Array(BX * BY * 3);
+        for (let j = 0; j < BY; j++) for (let i = 0; i < BX; i++) { const k = (j * BX + i) * 3; pa[k] = ust.x + (i / (BX - 1)) * w; pa[k + 1] = ust.y - (j / (BY - 1)) * h; pa[k + 2] = ust.z; }
+        const mesh = new THREE.Mesh(geo, bm); mesh.castShadow = true; mesh.frustumCulled = false; s.add(mesh);
+        this.bayraklar.push({ geo, p: pa, o: pa.slice(), ust, w, h });
+      }
+    }
+    // Esnaf: simit arabaları, bavul arabaları, taksi durağı
+    {
+      const e = esnafYerleri(p);
+      const kirmizi = new THREE.MeshLambertMaterial({ color: 0xb91c1c }), beyazM = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+      const simitM = new THREE.MeshLambertMaterial({ color: 0xc2853d }), camM = new THREE.MeshPhongMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.5, shininess: 100 });
+      for (const sm of e.simit) {
+        const g = new THREE.Group();
+        const kasa = new THREE.Mesh(new THREE.BoxGeometry(7, 3.2, 4), kirmizi); kasa.position.y = 3.2;
+        const vitrin = new THREE.Mesh(new THREE.BoxGeometry(6.4, 2.6, 3.6), camM); vitrin.position.y = 6.1;
+        const tente = new THREE.Mesh(new THREE.BoxGeometry(8, 0.4, 5), beyazM); tente.position.y = 8.6;
+        g.add(kasa, vitrin, tente);
+        for (let i = 0; i < 4; i++) { const t = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.35, 6, 12).rotateX(Math.PI / 2), simitM); t.position.set(-2.2 + i * 1.5, 5.4, 0); g.add(t); }
+        for (const dx of [-2.6, 2.6]) { const t = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.6, 10).rotateX(Math.PI / 2), this.ortak.siyah); t.position.set(dx, 1, 2.1); g.add(t); }
+        g.traverse((o) => (o.castShadow = true));
+        g.position.set(sm.x, 1.6, sm.y); g.rotation.y = -sm.aci; s.add(g);
+      }
+      for (const b of e.bavul) {
+        const g = new THREE.Group();
+        const taban = new THREE.Mesh(new THREE.BoxGeometry(6, 0.5, 3.5), this.ortak.metal); taban.position.y = 1.2;
+        const sap = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5, 3.5), this.ortak.metal); sap.position.set(-3, 3.5, 0);
+        const v1 = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3, 2.4), new THREE.MeshLambertMaterial({ color: 0x1e3a8a })); v1.position.set(-0.8, 3, 0);
+        const v2 = new THREE.Mesh(new THREE.BoxGeometry(2, 2.2, 2), new THREE.MeshLambertMaterial({ color: 0x7c2d12 })); v2.position.set(1.6, 2.6, 0);
+        g.add(taban, sap, v1, v2); g.traverse((o) => (o.castShadow = true));
+        g.position.set(b.x, 1.6, b.y); g.rotation.y = -b.aci; s.add(g);
+      }
+      for (const tk of e.taksi) {
+        for (const a of tk.arabalar) {
+          const k = new THREE.Mesh(new THREE.BoxGeometry(14, 5, 6.5), new THREE.MeshLambertMaterial({ color: 0xfacc15 }));
+          k.position.set(a.x, 3, a.y); k.rotation.y = -a.aci; k.castShadow = true; s.add(k);
+          this.parkKutulari.push({ m: k, ad: "taxi", aci: -a.aci });
+        }
+        const d = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 14, 6), direkM); d.position.set(tk.tabela.x, 7, tk.tabela.y); s.add(d);
+        const lv = new THREE.Sprite(new THREE.SpriteMaterial({ map: yaziDokusu("TAKSİ", 256, 96, "#111827", "#facc15", "900 64px system-ui") }));
+        lv.scale.set(13, 5, 1); lv.position.set(tk.tabela.x, 16, tk.tabela.y); s.add(lv);
+      }
     }
     for (const su of p.susler) {
       if (su.tur === "agac") agac(su.x, su.y, su.r);
@@ -449,7 +571,8 @@ export class Otogar3D {
     const W = this.tuval.clientWidth, H = this.tuval.clientHeight;
     if (this.tuval.width !== Math.round(W * this.r.getPixelRatio()) || this.tuval.height !== Math.round(H * this.r.getPixelRatio())) {
       this.r.setSize(W, H, false); this.kam.aspect = W / Math.max(1, H); this.kam.updateProjectionMatrix();
-      if (!this.sigdi) { this.sigdi = true; this.uzak = this.sigdir() * (this.kam.aspect < 1 ? 0.62 : 0.85); }
+      // İlk görünüş: otogarın kendisine (bekleme alanı ile cadde arasına) yakından bakar
+      if (!this.sigdi) { this.sigdi = true; this.uzak = this.sigdir() * (this.kam.aspect < 1 ? 0.5 : 0.72); this.hedef.set(this.plan.W / 2, 0, (this.plan.bekleme.alan[2]!.y + this.plan.yol.y) / 2 + 20); }
     }
     // Gün ışığı: gece kararır
     const saat = ((this.saatZorla ?? k.saat) / 60) % 24;
@@ -460,6 +583,8 @@ export class Otogar3D {
     this.gok.color.set(gun > 0.2 ? 0xdbeafe : 0x93a4c8);
     this.cephe.emissiveIntensity = 0.55 * (1 - gun);
     this.lambalar.color.set(gun < 0.35 ? 0xfff3c4 : 0x475569);
+    this.isikKonisi.opacity = 0.09 * Math.max(0, 1 - gun * 1.6);
+    this.isikLekesi.opacity = 0.5 * Math.max(0, 1 - gun * 1.6);
     const gokRenk = new THREE.Color(0x1e293b).lerp(new THREE.Color(0x9cc3e6), gun);
     (this.sahne.background as THREE.Color).copy(gokRenk); this.sahne.fog!.color.copy(gokRenk);
     // Hazır araba modelleri yüklenince otoparktaki kutuların yerine geçer
@@ -487,6 +612,24 @@ export class Otogar3D {
       b.bagaj.visible = o.bagaj;
     }
     for (const [id, b] of this.otobusler) if (!var_.has(id)) { this.sahne.remove(b.g); this.otobusler.delete(id); }
+    this.bayrakAdim();
+    // Peron LED tabelaları: kaldırımda, peronun önünde direk üstünde
+    const ledVar = new Set<number>();
+    for (const t of k.tabelalar ?? []) {
+      const q = this.plan.peronlar[t.peron];
+      if (!q) continue;
+      ledVar.add(t.peron);
+      const metin = t.ust + "|" + t.alt + "|" + t.kirmizi;
+      let l = this.ledler.get(t.peron);
+      if (!l) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: ledDokusu(t.ust, t.alt, t.kirmizi) }));
+        sp.scale.set(16, 6, 1); sp.position.set(q.c.x - q.n.x * 4, 20, q.c.y - q.n.y * 4);
+        this.sahne.add(sp); l = { s: sp, metin }; this.ledler.set(t.peron, l);
+      } else if (l.metin !== metin) {
+        const mm = l.s.material as THREE.SpriteMaterial; mm.map?.dispose(); mm.map = ledDokusu(t.ust, t.alt, t.kirmizi); mm.needsUpdate = true; l.metin = metin;
+      }
+    }
+    for (const [no, l] of this.ledler) if (!ledVar.has(no)) { this.sahne.remove(l.s); (l.s.material as THREE.SpriteMaterial).map?.dispose(); this.ledler.delete(no); }
     // Yolcular
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), bir = new THREE.Vector3(1, 1, 1), c = new THREE.Color();
     const n = Math.min(400, k.kisiler.length);
@@ -528,6 +671,44 @@ export class Otogar3D {
     this.kam.position.set(this.hedef.x + Math.sin(this.yon) * yatay, Math.sin(this.egim) * this.uzak, this.hedef.z + Math.cos(this.yon) * yatay);
     this.kam.lookAt(this.hedef);
     this.r.render(this.sahne, this.kam);
+  }
+
+  /** Bayrak kumaşı: Verlet tümlemesi (konum - önceki konum = hız), rüzgâr + yerçekimi, mesafe kısıtları. */
+  private bayrakAdim() {
+    const t = performance.now() / 1000;
+    const dx = 1 / (BX - 1), dy = 1 / (BY - 1);
+    for (const b of this.bayraklar) {
+      const { p, o } = b, sx = b.w * dx, sy = b.h * dy;
+      for (let k = 0; k < p.length; k += 3) {
+        const i = (k / 3) % BX, j = Math.floor(k / 3 / BX);
+        if (i === 0) continue;
+        const ruzgar = 0.05 + 0.03 * Math.sin(t * 1.3 + j * 0.4) + 0.02 * Math.sin(t * 3.1 + i);
+        for (let a = 0; a < 3; a++) {
+          const v = (p[k + a]! - o[k + a]!) * 0.97;
+          o[k + a] = p[k + a]!;
+          p[k + a] = p[k + a]! + v + (a === 0 ? ruzgar : a === 1 ? -0.035 : 0.025 * Math.sin(t * 2.3 + i * 0.7 + j));
+        }
+      }
+      for (let it = 0; it < 4; it++) {
+        const kisit = (k1: number, k2: number, L: number) => {
+          const ex = p[k2]! - p[k1]!, ey = p[k2 + 1]! - p[k1 + 1]!, ez = p[k2 + 2]! - p[k1 + 2]!;
+          const d = Math.hypot(ex, ey, ez) || 1, f = (d - L) / d / 2;
+          const i1 = (k1 / 3) % BX === 0, i2 = (k2 / 3) % BX === 0;
+          const w1 = i1 ? 0 : i2 ? 2 : 1, w2 = i2 ? 0 : i1 ? 2 : 1;
+          p[k1] = p[k1]! + ex * f * w1; p[k1 + 1] = p[k1 + 1]! + ey * f * w1; p[k1 + 2] = p[k1 + 2]! + ez * f * w1;
+          p[k2] = p[k2]! - ex * f * w2; p[k2 + 1] = p[k2 + 1]! - ey * f * w2; p[k2 + 2] = p[k2 + 2]! - ez * f * w2;
+        };
+        for (let j = 0; j < BY; j++) for (let i = 0; i < BX; i++) {
+          const k = (j * BX + i) * 3;
+          if (i + 1 < BX) kisit(k, k + 3, sx);
+          if (j + 1 < BY) kisit(k, k + BX * 3, sy);
+        }
+        // Direğe bağlı sütun yerinde kalır
+        for (let j = 0; j < BY; j++) { const k = j * BX * 3; p[k] = b.ust.x; p[k + 1] = b.ust.y - j * sy; p[k + 2] = b.ust.z; }
+      }
+      const pos = b.geo.attributes.position as THREE.BufferAttribute;
+      (pos.array as Float32Array).set(p); pos.needsUpdate = true; b.geo.computeVertexNormals();
+    }
   }
 
   /** Ekrandaki kaydırmayı yere göre çevirip hedefi taşır. */

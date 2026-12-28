@@ -53,6 +53,15 @@ export interface OtogarPlani {
   };
   /** Avlunun yola açıldığı giriş/çıkış gişeleri (bariyerli); aci gidiş yönü. */
   giseler: (PlanNokta & { aci: number; tur: "giris" | "cikis" })[];
+  /** Yolcuların yürüdüğü meydan (taş döşeme) ve taksilerin beklediği taksi yolu (asfalt); bina önündeki boşluk. */
+  meydanlar?: PlanNokta[][];
+  taksiYollari?: PlanNokta[][];
+  /** Binanın meydana açılan kapıları ve meydana gelinen yerler (taksi, otopark): yolcular aralarında yürür. */
+  icKapilar?: PlanNokta[];
+  meydanGirisleri?: PlanNokta[];
+  /** Bekleme alanına bağlantı (verilmezse kenar servis yollarından aranır): gelis yolu altY koridorundan şeridin j.
+   *  noktasına, gidis yolu şeridin j. noktasından üst koridora çıkan servis yoluna. */
+  servis?: { gelis: { yol: PlanNokta[]; j: number }; gidis: { yol: PlanNokta[]; j: number } };
   /** Çatı rengi (ör. Konya'nın kırmızı çatısı); yoksa açık gri. */
   catiRenk?: string;
   /** Çatıdaki otogar adı yazısı. */
@@ -283,51 +292,70 @@ function yay(k: number): HamPlan {
 }
 
 function yarimhalka(k: number): HamPlan {
-  // Konya Şehirlerarası Terminali: kırmızı çatılı yarım halka bina, peronlar dış (dışbükey) yüzde
-  // yelpaze gibi dizilir; ortada camlı kubbeli rotunda, kuzeyinde süs havuzları ve otopark.
+  // Konya Şehirlerarası Terminali: kırmızı çatılı yarım halka bina. Ön cephe (iç yüz) caddeye bakar: önünde camlı
+  // kubbeli rotunda, havuzlu yaya meydanı, taksi yolu ve otopark; arabalar caddeden ayrı yoldan girer.
+  // Peronlar arka (dış) yüzde yelpaze gibi dizilir. Otobüsler batıdaki yan yana iki gişeden girip çıkar:
+  // giren otobüs dış halka şeritten (batı → kuzey → doğu) dolaşır, doğu ucunda dönüp iç şeritten peronlara yanaşır,
+  // batı ucundan inip çıkış gişesine gider. İki şeridin arası ağaçlık.
   const a0 = Math.PI * 0.04, a1 = Math.PI * 0.96;
   const R = Math.max(150, (k * P) / (a1 - a0) + 4);
   const Rd = R - KALDIRIM, Ri = Rd - 46;
-  const rs = R + SERIT;
-  const W = 2 * (rs + 64);
-  const cx = W / 2, cy = 170;
-  const H = cy + rs + 70 + YOL_GEN;
+  const rs = R + SERIT, ro = rs + 66;
+  const cx = ro + 60, cy = ro + 36;
+  const W = 2 * cx;
+  const yolUst = cy + 175;
+  const H = yolUst + YOL_GEN + 6;
   const yol = yolEkle(H);
   const yayN = (r: number, a: number, b: number, adet = 28) => Array.from({ length: adet + 1 }, (_, i) => { const t = a + ((b - a) * i) / adet; return n(cx + Math.cos(t) * r, cy + Math.sin(t) * r); });
   const adim = P / R;
-  const bas = (a0 + a1) / 2 - (adim * k) / 2;
+  const bas = Math.PI * 1.5 - (adim * k) / 2;
   const peronlar: PeronYeri[] = [];
-  // Batıdan doğuya numaralanır (şerit de batıdan girip güneyden dolaşır)
-  for (let i = k - 1; i >= 0; i--) {
+  // Batıdan doğuya numaralanır
+  for (let i = 0; i < k; i++) {
     const a = bas + adim * (i + 0.5);
     peronlar.push({ no: 0, c: n(cx + Math.cos(a) * R, cy + Math.sin(a) * R), n: n(Math.cos(a), Math.sin(a)), rota: 0 });
   }
-  const ba = Math.min(a0, bas - 0.06), bb = Math.max(a1, bas + adim * k + 0.06);
+  const ba = Math.min(Math.PI + a0, bas - 0.06), bb = Math.max(Math.PI * 2 - a0, bas + adim * k + 0.06);
   const kuzey = yol.y - 8;
-  // Şerit yarım halkanın kuzey uçlarından biraz yukarıda başlar: otobüs batıdaki ayrı bir
-  // koridordan kuzeye çıkıp geniş bir dönüşle şeride girer (iç içe geçen saç tokası olmasın).
-  // Sağdan akan trafik: otobüs yolun kuzey (batıya giden) şeridinden sağa dönerek doğu köşesinden girer,
-  // yarım halkayı saat yönünde dolaşır, batı köşesinden çıkıp yine sağa dönerek batıya gider.
-  const serit = yayN(rs, -0.3, Math.PI + 0.3, 40);
-  const ilk = serit[0]!, son = serit[serit.length - 1]!;
-  const gx = cx - rs - 32, cxk = cx + rs + 32;
+  const dis = yayN(ro, Math.PI - 0.3, Math.PI * 2 + 0.3, 48);
+  const ic = yayN(rs, Math.PI * 2 + 0.3, Math.PI - 0.25, 44);
+  const donus = n(cx + Math.cos(0.45) * (rs + 33), cy + Math.sin(0.45) * (rs + 33));
+  const serit = [...dis, donus, ...ic];
+  const gxG = dis[0]!.x, icSon = ic[ic.length - 1]!, gxC = icSon.x;
+  // Bekleme alanı bağlantıları (beklemeEkle kaydırmadan önceki koordinatlarla): doğu servis yolundan inip dış şeride
+  // katılır; perondan dönen otobüs iç şeridin batı ucundan ayrılıp dış şeridi kavşakta keserek batı servis yoluna çıkar.
+  const altY = 100 - BEKLEME_DERIN, solX = 20 - KENAR, sagX = W + KENAR - 20;
+  const jGel = dis.length - 7;
+  const jGit = dis.length + 1 + ic.length - 3;
+  const sg = serit[jGit]!;
+  const tY = cy + 26;
   return {
     tip: "yarimhalka", W, H, yol, peronlar, catiRenk: "#c8442f",
     binalar: [[...yayN(Rd, ba - 0.03, bb + 0.03), ...yayN(Ri, bb + 0.03, ba - 0.03)]],
     kaldirimlar: [[...yayN(R, ba, bb), ...yayN(Rd, bb, ba)]],
-    // Avlu: ortada binanın kuzeyine kadar; iki yanda şeridin kuzey uçlarını ve giriş/çıkış koridorlarını da kapsar
-    avlular: [[n(14, -12), n(cx - 120 - 62, -12), n(cx - 120 - 62, cy - 30), n(cx + 120 + 62, cy - 30), n(cx + 120 + 62, -12), n(W - 14, -12), n(W - 14, yol.y - YOL_GEN / 2), n(14, yol.y - YOL_GEN / 2)]],
-    rotalar: [{ giris: [n(W + 70, kuzey), n(cxk + 24, kuzey), n(cxk, kuzey - 24), n(cxk, ilk.y - 6), n(cxk - 14, ilk.y - 24)], serit, cikis: [n(gx + 14, son.y - 24), n(gx, son.y - 6), n(gx, kuzey - 24), n(gx - 24, kuzey), n(-70, kuzey)] }],
+    avlular: [dikdortgen(8, -12, W - 8, yolUst)],
+    rotalar: [{
+      giris: [n(W + 70, kuzey), n(gxG + 26, kuzey), n(gxG, kuzey - 26), n(gxG, dis[0]!.y + 30)],
+      serit,
+      cikis: [n(gxC, icSon.y + 30), n(gxC, kuzey - 26), n(gxC - 26, kuzey), n(-70, kuzey)],
+    }],
+    servis: {
+      gelis: { yol: [n(sagX, altY), n(sagX, serit[jGel]!.y - 70)], j: jGel },
+      gidis: { yol: [n(sg.x - 40, tY), n(solX + 30, tY), n(solX, tY - 30)], j: jGit },
+    },
     kapilar: [0.25, 0.4, 0.5, 0.6, 0.75].map((t) => { const a = ba + (bb - ba) * t; return n(cx + Math.cos(a) * Rd, cy + Math.sin(a) * Rd); }),
     susler: [
-      { tur: "kubbe", x: cx, y: cy + Ri * 0.12, r: Math.min(44, Ri * 0.5) },
-      { tur: "havuz", x: cx - 22, y: 52, r: 16 }, { tur: "havuz", x: cx + 22, y: 52, r: 16 },
-      { tur: "otopark", x: cx - 120, y: 70, r: 50 }, { tur: "otopark", x: cx + 120, y: 70, r: 50 },
-      ...[-1, 1].flatMap((sg) => [0, 1, 2].map((i) => ({ tur: "agac" as const, x: cx + sg * (60 + i * 26), y: 22, r: 9 }))),
-      ...[-1, 1].map((sg) => ({ tur: "agac" as const, x: cx + sg * 32, y: 100, r: 8 })),
-      { tur: "taksi", x: cx - 40, y: cy - 52, r: 0, aci: 0 }, { tur: "taksi", x: cx - 22, y: cy - 52, r: 0, aci: 0 }, { tur: "taksi", x: cx + 30, y: cy - 52, r: 0, aci: 0 },
+      { tur: "kubbe", x: cx, y: cy - Ri * 0.45, r: Math.min(44, Ri * 0.42) },
+      { tur: "havuz", x: cx - 72, y: cy + 38, r: 15 }, { tur: "havuz", x: cx + 72, y: cy + 38, r: 15 },
+      { tur: "otopark", x: cx - 67, y: cy + 124, r: 52 }, { tur: "otopark", x: cx + 67, y: cy + 124, r: 52 },
+      ...[-1, 1].flatMap((s) => [{ tur: "agac" as const, x: cx + s * 118, y: cy + 18, r: 8 }, { tur: "agac" as const, x: cx + s * 132, y: cy + 52, r: 8 }, { tur: "agac" as const, x: cx + s * 30, y: cy + 56, r: 7 }]),
+      { tur: "taksi", x: cx - 36, y: cy + 76, r: 0, aci: 0 }, { tur: "taksi", x: cx + 150, y: cy + 76, r: 0, aci: 0 },
     ],
-    tabela: { x: cx, y: cy + (Rd + Ri) / 2, aci: 0, boy: 15 },
+    tabela: { x: cx, y: cy - (Rd + Ri) / 2, aci: 0, boy: 15 },
+    meydanlar: [[...yayN(Ri - 1, Math.PI, Math.PI * 2, 24), n(cx + Ri + 44, cy), n(cx + Ri + 44, cy + 70), n(cx - Ri - 44, cy + 70), n(cx - Ri - 44, cy)]],
+    icKapilar: [1.2, 1.35, 1.65, 1.8].map((t) => n(cx + Math.cos(Math.PI * t) * (Ri - 2), cy + Math.sin(Math.PI * t) * (Ri - 2))),
+    meydanGirisleri: [-130, -70, -20, 20, 70, 130].map((d) => n(cx + d, cy + 68)),
+    taksiYollari: [dikdortgen(cx - 172, cy + 70, cx + 172, cy + 92), dikdortgen(cx - 11, cy + 92, cx + 11, yolUst)],
   };
 }
 
@@ -346,7 +374,7 @@ function beklemeEkle(p: HamPlan): OtogarPlani {
     if (typeof r.x === "number" && typeof r.y === "number") { r.y = (r.y as number) + D; r.x = (r.x as number) + M; }
     for (const [k, v] of Object.entries(r)) if (v && typeof v === "object") kay(v, k);
   };
-  kay(p.binalar); kay(p.kaldirimlar); kay(p.avlular); kay(p.rotalar); kay(p.peronlar); kay(p.kapilar); kay(p.susler); kay(p.tabela);
+  kay(p.binalar); kay(p.kaldirimlar); kay(p.avlular); kay(p.meydanlar); kay(p.taksiYollari); kay(p.icKapilar); kay(p.meydanGirisleri); kay(p.servis); kay(p.rotalar); kay(p.peronlar); kay(p.kapilar); kay(p.susler); kay(p.tabela);
   p.yol.y += D;
   p.H += D;
   p.W += 2 * M;
@@ -362,8 +390,13 @@ function beklemeEkle(p: HamPlan): OtogarPlani {
   p.avlular.unshift(dikdortgen(4, altY, M + 22, yolUst), dikdortgen(p.W - M - 22, altY, p.W - 4, yolUst));
   const giseler = giseBul(p);
   const sinir = yolUst - 16;
-  giseler.push({ x: solX, y: sinir, aci: Math.PI / 2, tur: "cikis" }, { x: sagX, y: sinir, aci: -Math.PI / 2, tur: "giris" });
-  return { ...p, bekleme: { alan, yerler, ustY, altY, solX, sagX }, giseler };
+  const plan: OtogarPlani = { ...p, bekleme: { alan, yerler, ustY, altY, solX, sagX }, giseler };
+  // Servis yolu şeride içeriden bağlanamıyorsa (U, halka) bekleme alanına yoldan gidilir: o zaman servis yolunun
+  // yola açıldığı yerde de gişe olur. İçeriden bağlanıyorsa fazladan gişe konmaz (giriş ve çıkış tek yerde kalır).
+  if (!p.servis && p.rotalar.some((r) => !serviseBaglanti(plan, r, true) || !serviseBaglanti(plan, r, false))) {
+    giseler.push({ x: solX, y: sinir, aci: Math.PI / 2, tur: "cikis" }, { x: sagX, y: sinir, aci: -Math.PI / 2, tur: "giris" });
+  }
+  return plan;
 }
 
 /** Yoldan avluya giriş ve avludan yola çıkış çizgisinin (yolun üst kenarından biraz içeride) geçildiği yerler. */
@@ -547,7 +580,10 @@ export function beklemedenGelisYolu(plan: OtogarPlani, yer: number, p: PeronYeri
   const r = plan.rotalar[p.rota]!;
   const bag = serviseBaglanti(plan, r, true);
   let rota: PlanRota;
-  if (bag) {
+  if (plan.servis) {
+    const s = plan.servis.gelis;
+    rota = { ...r, giris: [n(y.x, y.y), n(y.x, b.altY), ...s.yol], serit: r.serit.slice(s.j) };
+  } else if (bag) {
     const sj = r.serit[bag.j]!;
     rota = { ...r, giris: [n(y.x, y.y), n(y.x, b.altY), n(bag.x, b.altY), n(bag.x, Math.max(b.altY + 40, sj.y - 36))], serit: r.serit.slice(bag.j) };
   } else {
@@ -569,7 +605,10 @@ export function beklemeyeGidisYolu(plan: OtogarPlani, p: PeronYeri, yer: number)
   const bag = serviseBaglanti(plan, r, false);
   const park = (x: number) => [n(x, b.ustY + 30), n(x, b.ustY), n(y.x, b.ustY), n(y.x, y.y)];
   let rota: PlanRota;
-  if (bag && bag.j > i) {
+  if (plan.servis && plan.servis.gidis.j > i) {
+    const s = plan.servis.gidis;
+    rota = { ...r, serit: r.serit.slice(0, s.j + 1), cikis: [...s.yol, ...park(s.yol[s.yol.length - 1]!.x)] };
+  } else if (bag && bag.j > i) {
     const sj = r.serit[bag.j]!;
     rota = { ...r, serit: r.serit.slice(0, bag.j + 1), cikis: [n(bag.x, Math.max(b.altY + 40, sj.y - 36)), ...park(bag.x)] };
   } else {
