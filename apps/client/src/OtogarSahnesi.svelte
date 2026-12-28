@@ -717,6 +717,25 @@
     }
   }
 
+  // Zemin ve avlu ağaçları değişmez: bir kez ayrı tuvale çizilip her karede tek resim olarak basılır (telefonda hız)
+  let katman: { c: HTMLCanvasElement; olcek: number; plan: OtogarPlani } | null = null;
+  function zeminKatmani(c: CanvasRenderingContext2D, pikselOlcek: number): boolean {
+    const yolUst = plan.yol.y - plan.yol.genislik / 2;
+    const olcek = Math.min(pikselOlcek, 2400 / plan.W, 2400 / yolUst);
+    // Çok yakınlaşınca katman bulanıklaşır: o zaman doğrudan çiz
+    if (olcek < pikselOlcek * 0.7) { zeminCiz(c, plan); return false; }
+    if (!katman || katman.plan !== plan || Math.abs(katman.olcek - olcek) / olcek > 0.15) {
+      const k = katman?.c ?? document.createElement("canvas");
+      k.width = Math.ceil(plan.W * olcek); k.height = Math.ceil(yolUst * olcek);
+      const x = k.getContext("2d")!;
+      x.setTransform(olcek, 0, 0, olcek, 0, 0); x.clearRect(0, 0, plan.W, yolUst);
+      zeminCiz(x, plan);
+      for (const a of zemin.agaclar) agacCiz(x, a.x, a.y, a.r);
+      katman = { c: k, olcek, plan };
+    }
+    c.drawImage(katman.c, 0, 0, plan.W, yolUst);
+    return true;
+  }
   let bayrakResmi: HTMLCanvasElement | null = null;
   /** Bayrak direği ve rüzgârda dalgalanan bayrak (dilimlere bölünüp her dilim dalgayla kaydırılır). */
   function bayrakDirek(c: CanvasRenderingContext2D, x: number, y: number, boy: number, zaman: number) {
@@ -877,7 +896,7 @@
     for (let x = 33; x < plan.W; x += 46) cicekCiz(c, x, yol.y + yol.genislik / 2 + 10, 9, 4);
     for (let x = 10; x < plan.W; x += 46) agacCiz(c, x, yol.y + yol.genislik / 2 + 9, 6);
     // Avlu: çimen, bordürlü asfalt yollar, meydan, taksi yolu, şerit çizgileri
-    zeminCiz(c, plan);
+    const katmanVar = zeminKatmani(c, s * dpr);
     // Yolun üst kenarında kaldırım ve bordür (gişe ağızlarında açık)
     {
       const ust = yol.y - yol.genislik / 2;
@@ -1036,7 +1055,7 @@
     for (const k of plan.kaldirimlar) { cokgen(c, k); c.fillStyle = "rgba(241,245,249,.28)"; c.fill(); }
     // Ağaçlar en üstte
     for (const su of plan.susler) if (su.tur === "agac") agacCiz(c, su.x, su.y, su.r);
-    for (const a of zemin.agaclar) agacCiz(c, a.x, a.y, a.r);
+    if (!katmanVar) for (const a of zemin.agaclar) agacCiz(c, a.x, a.y, a.r);
     for (const b of zemin.bayraklar) bayrakDirek(c, b.x, b.y, b.boy, zaman);
     // Aydınlatma direkleri (gece yanar, ışığı gece katmanında)
     for (const l of zemin.lambalar) { c.fillStyle = "rgba(0,0,0,.3)"; c.beginPath(); c.arc(l.x + 1, l.y + 1, 1.6, 0, Math.PI * 2); c.fill(); c.fillStyle = "#94a3b8"; c.beginPath(); c.arc(l.x, l.y, 1.5, 0, Math.PI * 2); c.fill(); }
