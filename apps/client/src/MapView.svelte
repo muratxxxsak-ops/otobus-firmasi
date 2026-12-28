@@ -1,6 +1,7 @@
 <script lang="ts">
   import maplibregl, { type GeoJSONSource, type StyleSpecification } from "maplibre-gl";
   import "maplibre-gl/dist/maplibre-gl.css";
+  import { DUNYA_ORTUSU, gecePaleti } from "./haritaGece";
   import { cizgiNoktasi, firmaBasHarfleri, otogarDurumu, peronSayisi, rota, yolCizgileri, type Nokta, type World } from "@otobus/sim-core";
 
   let { world, firmaId, secili = [], onSehir, onOtogar, takip = "", onTakipBitti, durgun = false }: {
@@ -201,7 +202,20 @@
       id: "tepe-golge", type: "hillshade", source: "dem", minzoom: 5,
       paint: { "hillshade-exaggeration": 0.35, "hillshade-shadow-color": "#5b4a3a", "hillshade-highlight-color": "#fffaf0", "hillshade-accent-color": "#6b5a48" },
     }, ilkYazi);
+    // Gece örtüsü: temel haritanın üstünde, kendi katmanlarımızın altında (yazılar ve otobüsler parlak kalır)
+    m.addSource("gece-ortu", { type: "geojson", data: DUNYA_ORTUSU });
+    m.addLayer({ id: "gece-ortu", type: "fill", source: "gece-ortu", layout: { visibility: "none" }, paint: { "fill-color": "#0a163a", "fill-opacity": 0, "fill-antialias": false } });
     m.addSource("anayollar", { type: "geojson", data: anaYolVerisi() });
+    // Gece yol kenarı lambaları: ana yolların çevresinde sarı ışıltı
+    m.addLayer({
+      id: "anayol-isik", type: "line", source: "anayollar", maxzoom: 11, layout: { visibility: "none", "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-color": "#ffc861",
+        "line-blur": ["interpolate", ["linear"], ["zoom"], 4, 3, 10, 8],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 4, ["match", ["get", "sinif"], 0, 6, 1, 4, 3], 10, ["match", ["get", "sinif"], 0, 16, 1, 12, 9]],
+        "line-opacity": 0,
+      },
+    });
     m.addLayer({
       id: "anayollar", type: "line", source: "anayollar", maxzoom: 11,
       layout: { "line-join": "round", "line-cap": "round" },
@@ -225,6 +239,20 @@
     });
     // İlçeler yakınlaşınca görünür (şubesi olan ya da rotaya seçilen ilçe her zaman görünür, aşağıdaki il katmanında).
     const ilceSuz: maplibregl.FilterSpecification = ["all", ["get", "ilce"], ["!", ["get", "sube"]], ["!", ["get", "secili"]]];
+    // Gece şehir ışıkları: nüfusa göre büyüyen, yumuşak kenarlı sıcak sarı ışıltı
+    m.addLayer({
+      id: "sehir-isik", type: "circle", source: "sehirler", layout: { visibility: "none" }, filter: ["any", ["!", ["get", "ilce"]], ["get", "sube"], ["get", "secili"]],
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"],
+          4, ["interpolate", ["linear"], ["get", "nufus"], 20, 9, 1000, 20, 15000, 44],
+          9, ["interpolate", ["linear"], ["get", "nufus"], 20, 26, 1000, 60, 15000, 140],
+          13, ["interpolate", ["linear"], ["get", "nufus"], 20, 60, 1000, 160, 15000, 400]],
+        "circle-color": ["interpolate", ["linear"], ["get", "nufus"], 50, "#ffb347", 3000, "#ffd27a", 15000, "#ffe9b0"],
+        "circle-blur": 1,
+        "circle-opacity": 0,
+        "circle-pitch-alignment": "map",
+      },
+    });
     m.addLayer({
       id: "ilceler", type: "circle", source: "sehirler", minzoom: ILCE_ZUM, maxzoom: 13, filter: ilceSuz,
       paint: {
@@ -291,6 +319,19 @@
         "line-width": ["interpolate", ["linear"], ["zoom"], 5, ["case", ["get", "benim"], 4, 2.5], 10, ["case", ["get", "benim"], 7, 5]],
       },
     });
+    // İlçe ışıkları yalnız yakınlaşınca (uzak görünümde yüzlerce ışık kalabalık eder)
+    m.addLayer({
+      id: "ilce-isik", type: "circle", source: "sehirler", minzoom: ILCE_ZUM, layout: { visibility: "none" }, filter: ilceSuz,
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], ILCE_ZUM, ["interpolate", ["linear"], ["get", "nufus"], 5, 8, 500, 22], 13, ["interpolate", ["linear"], ["get", "nufus"], 5, 60, 500, 180]],
+        "circle-color": "#ffc35c", "circle-blur": 1, "circle-opacity": 0, "circle-pitch-alignment": "map",
+      },
+    }, "ilceler");
+    // Gece farlar: otobüsün çevresinde küçük açık sarı ışıltı
+    m.addLayer({
+      id: "otobus-isik", type: "circle", source: "otobusler", layout: { visibility: "none" },
+      paint: { "circle-radius": ["case", ["get", "benim"], 18, 14], "circle-color": "#fff1b8", "circle-blur": 1, "circle-opacity": 0 },
+    });
     m.addLayer({
       id: "otobusler", type: "circle", source: "otobusler",
       paint: {
@@ -342,6 +383,28 @@
     return { type: "FeatureCollection", features: out };
   }
 
+  /** Gece/gündüz yalnız oyun saati 5 dakika ilerleyince güncellenir: her karede stil değişmez. */
+  let sonGeceAdim = -1;
+  function geceyiUygula(m: maplibregl.Map) {
+    const zorla = (window as unknown as { __haritaSaat?: number | null }).__haritaSaat;
+    const dk = (((typeof zorla === "number" ? zorla : world.dakika) % 1440) + 1440) % 1440;
+    const adim = Math.floor(dk / 5);
+    if (adim === sonGeceAdim) return;
+    sonGeceAdim = adim;
+    const p = gecePaleti(adim * 5);
+    const goster = (id: string, acik: boolean) => { if (m.getLayer(id)) m.setLayoutProperty(id, "visibility", acik ? "visible" : "none"); };
+    goster("gece-ortu", p.ortuSaydam > 0.005);
+    m.setPaintProperty("gece-ortu", "fill-color", p.ortuRenk);
+    m.setPaintProperty("gece-ortu", "fill-opacity", p.ortuSaydam);
+    const isikVar = p.isik > 0.01;
+    for (const id of ["sehir-isik", "ilce-isik", "anayol-isik", "otobus-isik"]) goster(id, isikVar);
+    if (!isikVar) return;
+    m.setPaintProperty("sehir-isik", "circle-opacity", 0.8 * p.isik);
+    m.setPaintProperty("ilce-isik", "circle-opacity", 0.45 * p.isik);
+    m.setPaintProperty("anayol-isik", "line-opacity", 0.35 * p.isik);
+    m.setPaintProperty("otobus-isik", "circle-opacity", 0.7 * p.isik);
+  }
+
   let sonSehirAnahtari = "";
   let sonHatAnahtari = "";
 
@@ -359,6 +422,7 @@
       sonHatAnahtari = hatAnahtari;
       (harita.getSource("hatlar") as GeoJSONSource | undefined)?.setData(hatVerisi());
     }
+    try { geceyiUygula(harita); } catch { /* stil henüz hazır değil */ }
     kaymalariGuncelle();
     (harita.getSource("izler") as GeoJSONSource | undefined)?.setData(izVerisi());
     const z = harita.getZoom();
