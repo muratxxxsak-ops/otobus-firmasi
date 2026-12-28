@@ -194,6 +194,9 @@
   let yeniYakit: FuelType = $state("dizel");
   let ikinciEl = $state(true);
   let teslimSehir = $state("");
+  let yeniSubeSehir = $state("");
+  // Kayıttan açılınca ya da şube değişince teslim şehri hep firmanın bir şubesi olsun (boş kutu kalmasın)
+  $effect(() => { const s = ben?.subeler ?? []; if (s.length && !s.includes(teslimSehir)) teslimSehir = s[0]!; });
 
   // Çok oyunculu oda (yoksa tek oyunculu)
   let oda: Oda | null = $state.raw(null);
@@ -741,7 +744,7 @@
   <section class="harita" class:kucuk={sekme !== "sefer"}>
     <MapView {world} firmaId={benimId} secili={sekme === "sefer" ? duraklar : []} onSehir={sehreDokun} onOtogar={(id) => (otogarSehir = id)} takip={takipSefer} onTakipBitti={() => (takipSefer = "")} durgun={!!otogarSehir} />
     {#if otogarSehir && world.sehirler[otogarSehir]}
-      <OtogarSahnesi {world} sehirId={otogarSehir} firmaId={benimId} {surum} onKapat={() => (otogarSehir = "")} />
+      <OtogarSahnesi {world} sehirId={otogarSehir} firmaId={benimId} {surum} hiz={etkinHiz} onKapat={() => (otogarSehir = "")} />
     {/if}
     {#if acikSehirKarti && SEHIR_KARTLARI[acikSehirKarti]}
       {@const sk = SEHIR_KARTLARI[acikSehirKarti]!}
@@ -992,7 +995,7 @@
               <button onclick={() => komut({ tip: "bakimYap", firmaId: benimId, otobusId: b.id })}>Bakıma al · {tl(bk.ucret)} · {sureYaz(bk.sureDk)}</button>
             {/if}
             {#if b.durum < 60}<p class="ipucu">Durum %60'ın altında: yolcu şikâyet eder, arıza riski artar.</p>{/if}
-            <label class="satir"><input type="checkbox" checked={!!b.sponsor} onchange={(e) => komut({ tip: "sponsorAyarla", firmaId: benimId, otobusId: b.id, acik: (e.currentTarget as HTMLInputElement).checked })} /> Sponsor giydirmesi (+{tl(balance.reklam.sponsorGunluk)}/gün, bu otobüs bilinirlik getirmez)</label>
+            <label class="secim"><input type="checkbox" checked={!!b.sponsor} onchange={(e) => komut({ tip: "sponsorAyarla", firmaId: benimId, otobusId: b.id, acik: (e.currentTarget as HTMLInputElement).checked })} /> <span>Sponsor giydirmesi (+{tl(balance.reklam.sponsorGunluk)}/gün, bu otobüs bilinirlik getirmez)</span></label>
             <h4>Eklenti tak</h4>
             {#if b.hal === "yolda"}<p class="ipucu">Otobüs yolda: seçtiğin eklentiler otobüs varınca takılır, parası o zaman ödenir.</p>{/if}
             {#each b.bekleyenEklentiler ?? [] as id}
@@ -1038,8 +1041,8 @@
         <select bind:value={yeniYakit}><option value="dizel">Dizel</option><option value="lpg">LPG</option><option value="benzin">Benzin</option></select>
       </div>
       <div class="satir">
-        <label><input type="checkbox" bind:checked={ikinciEl} style="width:auto;min-height:auto" /> İkinci el</label>
-        <select bind:value={teslimSehir}>{#each ben?.subeler ?? [] as id}<option value={id}>{world.sehirler[id]?.ad}</option>{/each}</select>
+        <label style="display:flex;align-items:center;gap:6px;white-space:nowrap;flex:0 0 auto"><input type="checkbox" bind:checked={ikinciEl} style="width:22px;height:22px;min-height:auto;margin:0" /> İkinci el</label>
+        <select aria-label="Teslim şubesi" bind:value={teslimSehir}>{#each ben?.subeler ?? [] as id}<option value={id}>{world.sehirler[id]?.ad}</option>{/each}</select>
       </div>
       {@const bosYer = balance.filo.maxOtobus - otobuslerim.length}
       <div class="adet" role="group" aria-label="Adet">
@@ -1118,11 +1121,12 @@
       {/each}
       <p>Şubeler: {(ben?.subeler ?? []).map((id) => world!.sehirler[id]?.ad).join(", ")}</p>
       <label>Yeni şube
-        <select bind:value={teslimSehir}>
+        <select bind:value={yeniSubeSehir}>
+          <option value="" disabled>Şehir seç…</option>
           {#each sehirListesi.filter((c) => !ben?.subeler.includes(c.id)) as c}<option value={c.id}>{etiket(c)} · {tl(subeFiyati(world, ben!, c))}</option>{/each}
         </select>
       </label>
-      <button class="primary" onclick={() => komut({ tip: "subeAc", firmaId: benimId, sehirId: teslimSehir })}>Şube aç</button>
+      <button class="primary" disabled={!yeniSubeSehir} onclick={() => { if (komut({ tip: "subeAc", firmaId: benimId, sehirId: yeniSubeSehir })) yeniSubeSehir = ""; }}>Şube aç</button>
       <h3>Reklam ve sadakat</h3>
       <p class="ipucu">Reklam bilinirlik getirir: yolcu seni rakibe tercih eder. Etki zamanla azalır, aynı kampanyayı üst üste vermek daha az getirir.</p>
       {#if ben?.reklamlar.some((r) => r.bitisDk > world!.dakika)}
@@ -1279,6 +1283,10 @@
       {#if ben?.unvan}<p class="unvan">🏆 {ben.unvan}</p>{/if}
       {#if ben?.rozetler.length}<p class="ipucu">Rozetler: {ben.rozetler.join(" · ")}</p>{/if}
       {#if (ben?.bekleyenOdul ?? 0) > 0}<p class="kart">⏳ Bekleyen ödül: {tl(ben!.bekleyenOdul!)}. Görev ödülleri günde en fazla bilet gelirinin %15'i kadar kasaya geçer; kalanı kaybolmaz, bilet sattıkça ve ertesi günlerde kendiliğinden ödenir.</p>{/if}
+      {@const biten = gorevlerim.filter((g) => g.durum === "tamam")}
+      {#if biten.length > 1}
+        <button class="primary" onclick={() => { for (const g of biten) komut({ tip: "gorevTopla", firmaId: benimId, gorevId: g.id }); mesaj = `${biten.length} görevin ödülü toplandı 🎉`; mesajTuru = "bilgi"; }}>Hepsini topla 🎉 ({biten.length} görev · {tl(biten.reduce((t, g) => t + g.odul, 0))})</button>
+      {/if}
       {#each ["gunluk", "hat", "personel", "basarim", "koleksiyon"] as tur}
         {@const liste = gorevlerim.filter((g) => g.tur === tur && g.durum !== "bitti" && !(tur !== "gunluk" && g.durum === "toplandi"))}
         {#if liste.length}
@@ -1336,21 +1344,21 @@
         </div>
       {:else if altMenu === "ses"}
         <div class="kart">
-          {#each [["genel", "Bütün sesler"], ["motor", "Motor sesleri"], ["ortam", "Ortam (otogar kalabalığı, korna)"], ["anons", "Anonslar"]] as [k, ad]}
-            <label class="satir"><input type="checkbox" checked={ayarlar[k as "genel"]} onchange={(e) => ayarDegis({ [k]: (e.currentTarget as HTMLInputElement).checked })} /> {ad}</label>
+          {#each [["genel", "Bütün sesler"], ["motor", "Motor sesleri"], ["ortam", "Ortam (korna, motor uğultusu)"], ["anons", "Anonslar"]] as [k, ad]}
+            <label class="secim"><input type="checkbox" checked={ayarlar[k as "genel"]} onchange={(e) => ayarDegis({ [k]: (e.currentTarget as HTMLInputElement).checked })} /> <span>{ad}</span></label>
           {/each}
           <label>Animasyon
             <select value={ayarlar.animasyon} onchange={(e) => ayarDegis({ animasyon: (e.currentTarget as HTMLSelectElement).value as Ayarlar["animasyon"] })}>
               <option value="hep">Her zaman</option><option value="takip">Sadece takip edilen</option><option value="kapali">Kapalı</option>
             </select>
           </label>
-          <label class="satir"><input type="checkbox" checked={ayarlar.pil} onchange={(e) => ayarDegis({ pil: (e.currentTarget as HTMLInputElement).checked })} /> Pil tasarrufu (daha az kare)</label>
+          <label class="secim"><input type="checkbox" checked={ayarlar.pil} onchange={(e) => ayarDegis({ pil: (e.currentTarget as HTMLInputElement).checked })} /> <span>Pil tasarrufu (daha az kare)</span></label>
           <button onclick={() => { sesiAc(); anons(ANONS.kalkis(ben?.ad ?? "", world!.dakika + 60, "Ankara", 3)); }}>🔊 Anonsu dene</button>
         </div>
         <p class="ipucu">Anonslar hazır seslendirilmiş kayıtlardan çalınır. iPhone sessiz moddaysa ses çıkmaz.</p>
       {:else}
       <h3>Menü</h3>
-      <p class="surum">Sürüm: {SURUM}</p>
+      <p class="surum">Sürüm: {SURUM.startsWith("yerel") ? "deneme" : SURUM}</p>
       <div class="kart" aria-label="Otomatik kararlar">
         <strong>🤖 Otomatik kararlar</strong>
         <span class="ipucu">Seçtiğin olaylarda kart çıkmaz, karar kendiliğinden verilir ve seferin olaylarına yazılır.</span>

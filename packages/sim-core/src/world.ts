@@ -331,9 +331,11 @@ export function applyCommand(w: World, cmd: Command): Result {
         return hata(`En fazla ${balance.filo.maxOtobus} otobüs olabilir`);
       }
       const o = balance.filo.ikinciElFiyatOrani;
-      const oran = cmd.ikinciEl ? range(w.rng, o.min, o.max) : 1;
+      let oran = cmd.ikinciEl ? range(w.rng, o.min, o.max) : 1;
+      // İkinci elde kasa en düşük fiyata yetiyorsa, parası yeten bir otobüs bulunur (aralığın içinden)
+      if (cmd.ikinciEl) { const yeni = otobusFiyati(cmd.otobusTipi, cmd.yakit, false); if (yeni * oran > f.kasa) oran = Math.max(o.min, f.kasa / yeni); }
       const fiyat = otobusFiyati(cmd.otobusTipi, cmd.yakit, cmd.ikinciEl, oran);
-      if (f.kasa < fiyat) return hata("Kasada yeterli para yok");
+      if (f.kasa < fiyat) return hata(`Kasada yeterli para yok: en az ${Math.round(otobusFiyati(cmd.otobusTipi, cmd.yakit, cmd.ikinciEl, cmd.ikinciEl ? o.min : 1)).toLocaleString("tr-TR")} ₺ gerekiyor`);
       const b: Bus = {
         id: yeniId(w, "B"),
         plaka: yeniPlaka(w, f, cmd.sehirId),

@@ -8,7 +8,7 @@
   import { anons, anonsSuruyor, ayarOku, ortamSesi, saatMetni, ses } from "./ses";
   import { ANONS, type Parca } from "./anonsParca";
 
-  let { world, sehirId, firmaId, surum, onKapat }: { world: World; sehirId: string; firmaId: string; surum: number; onKapat: () => void } = $props();
+  let { world, sehirId, firmaId, surum, onKapat, hiz = 1 }: { world: World; sehirId: string; firmaId: string; surum: number; onKapat: () => void; hiz?: number } = $props();
 
   const sehir = $derived(world.sehirler[sehirId]!);
   const kart = $derived(SEHIR_KARTLARI[sehirId]);
@@ -58,6 +58,8 @@
     sira: number; bekleme: number;
     /** Seferi bitince bekleme alanına gidiyorsa park yerinin sırası. */
     hedefYer?: number;
+    /** Uzun süre önü kapalı kalan otobüs manevrasını bitirene kadar yol hakkı alır (kilitlenme olmasın). */
+    zorla?: boolean;
   }
   /** Gişe bariyerlerinin açıklığı (0 kapalı, 1 tam açık); otobüs yaklaşınca kalkar. */
   let giseAciklik: number[] = [];
@@ -149,9 +151,20 @@
     for (const o of durum) {
       const g = gorseller.get(o.seferId);
       if (g) { g.o = o; continue; }
+      // Aynı otobüs sahnede iki kez görünmez: gelen otobüs aynı perondan yeniden kalkacaksa o görsel kalkışa döner,
+      // başka perondan kalkacaksa önceki görsel sahneden çıkana kadar yeni görsel açılmaz
+      const eski = [...gorseller.values()].find((x) => x.o.otobusId === o.otobusId && x.o.seferId !== o.seferId);
+      if (eski && anim && !ilk) {
+        if (eski.faz === "park" && eski.pr.no === o.peron && o.hal === "kalkacak") {
+          gorseller.delete(eski.o.seferId);
+          eski.o = o; eski.gitti = false;
+          gorseller.set(o.seferId, eski);
+        }
+        continue;
+      }
+      if (eski) gorseller.delete(eski.o.seferId);
       const yeni = yeniGorsel(o, ilk || !anim);
       if (yeni) gorseller.set(o.seferId, yeni);
-      // Kalkışa 10 dakika kala anons
     }
     // Kalkışa 10 dakika kala istikamet ve peron anonsu; kendi otobüsün için 2 dakika kala son çağrı
     for (const o of durum) {
@@ -280,7 +293,8 @@
     return (b.x - a.x) * Math.cos(a.aci) + (b.y - a.y) * Math.sin(a.aci) > 0;
   }
   function onuKapali(g: Gorsel, hepsi: Gorsel[]): boolean {
-    if (g.bekleme > 30) return false;
+    if (g.zorla) return false;
+    if (g.bekleme > 10) { g.zorla = true; return false; }
     const ileri = durus(g, 10 + g.v * 0.5);
     const simdi = durus(g);
     // Perondan geri çıkmaya başlamadan bütün manevra yolu boş olmalı (yoldan geçen otobüs önce geçer)
@@ -355,6 +369,7 @@
     g.m += g.v * dt;
     if (g.m < y.boy) return;
     g.m = y.boy;
+    g.zorla = false;
     if (g.faz === "geliyor") {
       g.faz = "park"; g.v = 0; g.frenTut = 1.2;
       gorulenFazlar.add("park");
@@ -390,7 +405,7 @@
     if (g.o.hal === "kalkacak" && !g.gitti && (g.faz === "geliyor" || g.faz === "park")) {
       const k = yolcuSayisi(g.o);
       const toplam = g.bekleyen.length + g.binen + g.hareketli.filter((x) => x.sonra === "bekle").length;
-      if (toplam < k && g.o.dk > 2 && simdi - g.sonKisi > 260) {
+      if (toplam < k && g.o.dk > 2 && simdi - g.sonKisi > 260 / hizlilik) {
         g.sonKisi = simdi;
         const hedef = beklemeYeri(g.pr, toplam);
         g.hareketli.push(kisiYap(binaKapisi, kaldirimYolu(binaKapisi, hedef, g.pr), "bekle"));
@@ -401,7 +416,7 @@
         const k = yolcuSayisi(g.o);
         // Kalkış yaklaştıkça sırayla otobüse biner
         const binmeli = Math.round(k * binisOrani(g.o));
-        if (g.binen < binmeli && g.bekleyen.length && simdi - g.sonKisi > 300) {
+        if (g.binen < binmeli && g.bekleyen.length && simdi - g.sonKisi > 300 / hizlilik) {
           g.sonKisi = simdi;
           const kisi = g.bekleyen.shift()!;
           kisi.yol = [{ x: kapi.x - g.pr.n.x * 9, y: kapi.y - g.pr.n.y * 9 }, kapi];
@@ -411,7 +426,7 @@
         }
       } else if (g.o.hal === "geldi" || g.o.hal === "ara") {
         const k = g.o.hal === "ara" ? 3 : yolcuSayisi(g.o);
-        if (g.inen < k && simdi - g.sonKisi > 420) {
+        if (g.inen < k && simdi - g.sonKisi > 420 / hizlilik) {
           g.sonKisi = simdi;
           g.inen++;
           const kaldirim = { x: kapi.x - g.pr.n.x * 9, y: kapi.y - g.pr.n.y * 9 };
@@ -667,12 +682,16 @@
   }
 
   let sonZaman = 0;
+  let hizlilik = 1;
   function ciz(zaman: number) {
     if (!tuval || !kap) return;
     const dt = Math.min(0.1, sonZaman ? (zaman - sonZaman) / 1000 : 0);
     sonZaman = zaman;
     const simdi = performance.now();
-    if (anim) {
+    // Oyun hızlandırılınca sahnedeki hareketler de hızlanır (en çok 3 kat): sahne saatin gerisinde kalmasın
+    const adimSayisi = Math.max(1, Math.min(3, Math.round(hiz)));
+    hizlilik = adimSayisi;
+    if (anim) for (let adim = 0; adim < adimSayisi; adim++) {
       const hepsi = [...gorseller.values()];
       giseleriGuncelle(dt);
       for (const g of hepsi) {
@@ -898,7 +917,7 @@
     <canvas bind:this={tuval} class:gizli={mod3d && !!r3d} aria-label="Otogar peronları" onpointerdown={pDown} onpointermove={pMove} onpointerup={pUp} onpointercancel={pUp} onwheel={teker}></canvas>
     <canvas bind:this={tuval3d} class:gizli={!mod3d} aria-label="Otogar 3D" onpointerdown={pDown} onpointermove={pMove} onpointerup={pUp} onpointercancel={pUp} onwheel={teker}></canvas>
     <button class="mod" aria-label={mod3d ? "2D görünüme geç" : "3D görünüme geç"} onclick={modDegis}>{mod3d ? "2D" : "3D"}{yukleniyor3d ? "…" : ""}</button>
-    <div class="bekleme" aria-label="Bekleme alanı">🅿️ Bekleme alanı: {lotSayi.ben} otobüsün{lotSayi.geliyor ? ` · ${lotSayi.geliyor} geliyor` : ""}{lotSayi.rakip ? ` · ${lotSayi.rakip} rakip` : ""}</div>
+    <div class="bekleme" aria-label="Bekleme alanı">🅿️ Bekleme alanı: {lotSayi.ben || lotSayi.geliyor || lotSayi.rakip ? `${lotSayi.ben ? `${lotSayi.ben} otobüsün` : "senin otobüsün yok"}${lotSayi.geliyor ? ` · ${lotSayi.geliyor} geliyor` : ""}${lotSayi.rakip ? ` · ${lotSayi.rakip} rakip` : ""}` : "boş"}</div>
     <div class="ipucu">{mod3d ? "Kaydır · iki parmakla yakınlaştır, çevir, eğ · çift dokun" : "İki parmakla yakınlaştır · çift dokun"}</div>
   </div>
   <div class="tablo" aria-label="Kalkış tablosu">

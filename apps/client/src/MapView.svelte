@@ -16,6 +16,8 @@
   /** İlçe duraklarının göründüğü yakınlaştırma düzeyi. */
   const ILCE_ZUM = 6.3;
   const TURKIYE: [[number, number], [number, number]] = [[25.6, 35.7], [44.9, 42.2]];
+  /** Sağdaki düğme sütunu doğu illerinin (Van, Kars, Iğdır) üstünü kapatmasın. */
+  const TURKIYE_PAY = { top: 10, bottom: 10, left: 10, right: 62 };
 
   /** İnternet yoksa ya da harita sunucusu yanıt vermezse oyun yine çalışsın diye sade yedek stil. */
   const YEDEK_STIL: StyleSpecification = {
@@ -423,7 +425,7 @@
         container: kap,
         style: stil,
         bounds: TURKIYE,
-        fitBoundsOptions: { padding: 10 },
+        fitBoundsOptions: { padding: TURKIYE_PAY },
         minZoom: 3,
         maxZoom: 17.5,
         attributionControl: { compact: true },
@@ -471,7 +473,8 @@
       (harita.getSource("otobusler") as GeoJSONSource | undefined)?.setData(otobusVerisi());
       if (takip) {
         const t = world.seferler.find((x) => x.id === takip);
-        if (t && t.durum === "yolda") harita.jumpTo({ center: gorunenNokta(t) as [number, number] });
+        // Yakınlaştırma sürerken merkez değiştirilmez: jumpTo yakınlaşma animasyonunu keser
+        if (t && t.durum === "yolda" && !harita.isZooming() && !harita.isRotating()) harita.jumpTo({ center: gorunenNokta(t) as [number, number] });
       }
     };
     kare = requestAnimationFrame(kareDongu);
@@ -492,9 +495,9 @@
   <!-- Küçük haritada dikey sütun taşmasın diye 3D düğmesi yanda ayrı durur -->
   <div class="kontrol dag-dugme"><button aria-label="3D dağlar" class:acik={dag} onclick={dagDegistir}>⛰️</button></div>
   <div class="kontrol">
-    <button aria-label="Yakınlaştır" onclick={() => harita?.zoomIn()}>+</button>
-    <button aria-label="Uzaklaştır" onclick={() => harita?.zoomOut()}>−</button>
-    <button aria-label="Türkiye'ye dön" onclick={() => { onTakipBitti?.(); harita?.fitBounds(TURKIYE, { padding: 10 }); }}>⌂</button>
+    <button aria-label="Yakınlaştır" onclick={() => harita?.zoomIn({ duration: takip ? 0 : 300 })}>+</button>
+    <button aria-label="Uzaklaştır" onclick={() => harita?.zoomOut({ duration: takip ? 0 : 300 })}>−</button>
+    <button aria-label="Türkiye'ye dön" onclick={() => { onTakipBitti?.(); harita?.fitBounds(TURKIYE, { padding: TURKIYE_PAY }); }}>⌂</button>
   </div>
   {#if yakinSehir && onOtogar && !takip}
     <button class="otogar-dugme" onclick={() => onOtogar(yakinSehir)}>🚏 {world.sehirler[yakinSehir]?.ad} otogarı</button>
