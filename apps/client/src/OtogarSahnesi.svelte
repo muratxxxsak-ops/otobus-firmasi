@@ -618,10 +618,15 @@
     return out;
   });
 
-  function otobusCiz(c: CanvasRenderingContext2D, x: number, y: number, aci: number, renk: string, serit: string, harf: string, benim: boolean, isik: { fren: boolean; geri: boolean; sinyal: boolean; bagaj: boolean }, zaman: number) {
-    const L = OTOBUS_BOY, E = OTOBUS_EN;
+  /** Otobüsün tipi (2+2, 2+1, 1+1, çift katlı): sahnede ayrı görünür. */
+  function otobusTipi(otobusId: string): string {
+    return world.otobusler.find((b) => b.id === otobusId)?.tip ?? "2+2";
+  }
+  function otobusCiz(c: CanvasRenderingContext2D, x: number, y: number, aci: number, renk: string, serit: string, harf: string, benim: boolean, isik: { fren: boolean; geri: boolean; sinyal: boolean; bagaj: boolean }, zaman: number, tip = "2+2") {
+    const L = OTOBUS_BOY, E = OTOBUS_EN, iki = tip === "cift-katli";
     c.save(); c.translate(x, y); c.rotate(aci);
-    c.fillStyle = "rgba(0,0,0,.32)"; kutu(c, -L / 2 + 2, -E / 2 + 3, L, E, 3); c.fill();
+    // Çift katlı daha yüksek: gölgesi daha uzağa düşer
+    c.fillStyle = "rgba(0,0,0,.32)"; kutu(c, -L / 2 + (iki ? 4 : 2), -E / 2 + (iki ? 5.5 : 3), L, E, 3); c.fill();
     if (benim) { c.strokeStyle = "#fbbf24"; c.lineWidth = 2; kutu(c, -L / 2 - 2.5, -E / 2 - 2.5, L + 5, E + 5, 4); c.stroke(); }
     // Aynalar
     c.fillStyle = "#111827"; c.fillRect(L / 2 - 6, -E / 2 - 2.2, 2.2, 2.2); c.fillRect(L / 2 - 6, E / 2, 2.2, 2.2);
@@ -638,6 +643,14 @@
     c.fillStyle = "#d1d5db"; kutu(c, -L * 0.08, -E / 2 + 2.4, L * 0.24, E - 4.8, 1.2); c.fill();
     c.fillStyle = "#9ca3af"; c.fillRect(-L * 0.02, -E / 2 + 3.4, L * 0.12, 0.8); c.fillRect(-L * 0.02, E / 2 - 4.2, L * 0.12, 0.8);
     c.fillStyle = "rgba(0,0,0,.25)"; c.fillRect(L * 0.24, -1.6, 3, 3.2); c.fillRect(-L * 0.3, -1.6, 3, 3.2);
+    // Çift katlı: üst katın panoramik tavan camları ve ön üst cam; lüks (2+1, 1+1): tavanda altın şerit
+    if (iki) {
+      c.fillStyle = "rgba(15,23,42,.85)"; c.fillRect(-L / 2 + 3, -E / 2 + 0.6, L - 7, 1.6); c.fillRect(-L / 2 + 3, E / 2 - 2.2, L - 7, 1.6);
+      c.fillStyle = "#0f172a"; c.fillRect(L / 2 - 9, -E / 2 + 2.4, 3, E - 4.8);
+    } else if (tip === "2+1" || tip === "1+1") {
+      c.fillStyle = "#d4a017"; c.fillRect(-L / 2 + 3, -0.6, L - 10, 1.2);
+      if (tip === "1+1") { c.fillRect(-L / 2 + 3, -2.4, L - 10, 0.6); c.fillRect(-L / 2 + 3, 1.8, L - 10, 0.6); }
+    }
     // Bagaj kapağı açık (sağ yan)
     if (isik.bagaj) { c.fillStyle = "#e5e7eb"; c.fillRect(-L * 0.18, E / 2, L * 0.3, 2.6); }
     // Firma harfleri
@@ -828,11 +841,11 @@
       if (g.faz === "park" || !g.yol) { const pk = parkYeri(g.pr); x = pk.merkez.x; y = pk.merkez.y; aci = pk.aci; }
       else ({ x, y, aci } = yolNoktasi(g.yol, g.m));
       const bagaj = g.faz === "park" && ((g.o.hal === "kalkacak" && g.o.dk > 6) || (g.o.hal === "geldi" && g.o.dk < 10));
-      otobusler.push({ id: g.o.seferId, x, y, aci, renk: f.kimlik.renk, serit: f.kimlik.serit, harf: firmaBasHarfleri(f), benim: f.id === firmaId, fren: g.frenTut > 0 || (g.faz === "geliyor" && g.v < 25), geri: g.faz === "geri", bagaj });
+      otobusler.push({ id: g.o.seferId, x, y, aci, renk: f.kimlik.renk, serit: f.kimlik.serit, harf: firmaBasHarfleri(f), benim: f.id === firmaId, fren: g.frenTut > 0 || (g.faz === "geliyor" && g.v < 25), geri: g.faz === "geri", bagaj, tip: otobusTipi(g.o.otobusId) });
     }
     lottakiler().forEach(({ b, i }) => {
       const f = firma(b.firmaId), y = plan.bekleme.yerler[i]!;
-      if (f) otobusler.push({ id: "bekle:" + b.id, x: y.x, y: y.y, aci: y.aci, renk: f.kimlik.renk, serit: f.kimlik.serit, harf: firmaBasHarfleri(f), benim: f.id === firmaId, fren: false, geri: false, bagaj: false });
+      if (f) otobusler.push({ id: "bekle:" + b.id, x: y.x, y: y.y, aci: y.aci, renk: f.kimlik.renk, serit: f.kimlik.serit, harf: firmaBasHarfleri(f), benim: f.id === firmaId, fren: false, geri: false, bagaj: false, tip: b.tip });
     });
     for (const k of yayalar) kisi(k, true);
     for (const k of meydandakiler) kisi(k, true);
@@ -1012,7 +1025,7 @@
       else ({ x, y, aci } = yolNoktasi(g.yol, g.m));
       const bagaj = g.faz === "park" && ((g.o.hal === "kalkacak" && g.o.dk > 6) || (g.o.hal === "geldi" && g.o.dk < 10));
       otobusCiz(c, x, y, aci, f.kimlik.renk, f.kimlik.serit, firmaBasHarfleri(f), f.id === firmaId,
-        { fren: g.frenTut > 0 || (g.faz === "geliyor" && g.v < 25), geri: g.faz === "geri", sinyal: g.faz === "geri" || (g.faz === "gidiyor" && g.m < 70), bagaj }, zaman);
+        { fren: g.frenTut > 0 || (g.faz === "geliyor" && g.v < 25), geri: g.faz === "geri", sinyal: g.faz === "geri" || (g.faz === "gidiyor" && g.m < 70), bagaj }, zaman, otobusTipi(g.o.otobusId));
       // Bagajcı ve valizler
       if (bagaj) {
         const { bagaj: b } = kapiNoktalari(g.pr);
@@ -1023,7 +1036,7 @@
     // Bekleme alanındaki boş otobüsler
     lottakiler().forEach(({ b, i }) => {
       const f = firma(b.firmaId), y = plan.bekleme.yerler[i]!;
-      if (f) otobusCiz(c, y.x, y.y, y.aci, f.kimlik.renk, f.kimlik.serit, firmaBasHarfleri(f), f.id === firmaId, { fren: false, geri: false, sinyal: false, bagaj: false }, zaman);
+      if (f) otobusCiz(c, y.x, y.y, y.aci, f.kimlik.renk, f.kimlik.serit, firmaBasHarfleri(f), f.id === firmaId, { fren: false, geri: false, sinyal: false, bagaj: false }, zaman, b.tip);
     });
     // Gişeler: kulübe ve bariyer kolu (yukarı kalkınca kuşbakışı kısalır)
     plan.giseler.forEach((gs, i) => giseCiz(c, gs, giseAciklik[i] ?? 0));
@@ -1155,6 +1168,7 @@
   <div class="ust">
     <div class="ad"><strong>{kart?.simge} {sehir.otogarAdi}</strong>
     <span>{BOY_AD[otogarBoyu(sehir)]} · {TIP_AD[otogarTipi(sehir)]} · {n} peron</span></div>
+    <div class="oyunSaati" aria-label="Oyun saati">{surum, `G${Math.floor(world.dakika / 1440) + 1} ${saatMetni(world.dakika % 1440)}`}</div>
     <button aria-label="Otogarı kapat" onclick={onKapat}>✕</button>
   </div>
   <div class="tuval" bind:this={kap}>
@@ -1186,6 +1200,7 @@
   .ust { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: #111827; color: #f9fafb; font-size: 14px; }
   .ust .ad { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   .ust span { opacity: .75; font-size: 12px; }
+  .ust .oyunSaati { font: 700 15px/1 ui-monospace, Menlo, monospace; color: #fbbf24; background: #000; border: 1px solid #374151; border-radius: 6px; padding: 6px 8px; white-space: nowrap; }
   .ust button { width: 36px; height: 36px; padding: 0; font-size: 18px; }
   .tuval { flex: 1; position: relative; min-height: 0; overflow: hidden; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
