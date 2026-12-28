@@ -51,6 +51,26 @@ describe("otogar planı", () => {
           for (const q of koseler(y, y.aci)) expect(p.binalar.some((b) => icinde(q, b)), `${tip} ${k}: bekleme yeri binada`).toBe(false);
         }
         const govdeler = p.peronlar.map((x) => { const pk = parkYeri(x); return koseler(pk.merkez, pk.aci); });
+        // Yolcu gözüyle: caddeden binaya yürüyerek gidilir, taksi kendi yolunda bekler
+        expect(p.meydanlar?.length, `${tip} ${k}: cadde tarafında meydan yok`).toBeGreaterThan(0);
+        const taksiler = p.susler.filter((x) => x.tur === "taksi");
+        expect(taksiler.length, `${tip} ${k}: taksi durağı yok`).toBeGreaterThan(0);
+        for (const t of taksiler) expect((p.taksiYollari ?? []).some((y) => icinde(t, y)), `${tip} ${k}: taksi yolsuz (çimende)`).toBe(true);
+        const yolUst = p.yol.y - p.yol.genislik / 2;
+        expect((p.taksiYollari ?? []).some((y) => Math.max(...y.map((q) => q.y)) > yolUst - 1), `${tip} ${k}: taksi yolu caddeye bağlanmıyor`).toBe(true);
+        if (tip !== "yarimhalka") expect(p.yayaYollari?.length, `${tip} ${k}: yaya yolu yok`).toBeGreaterThan(0);
+        for (const yy of p.yayaYollari ?? []) {
+          expect(p.meydanlar!.some((m) => icinde(yy[0]!, m)), `${tip} ${k}: yaya yolu meydandan başlamıyor`).toBe(true);
+          const son = yy[yy.length - 1]!;
+          for (let i = 1; i < yy.length; i++) {
+            const a = yy[i - 1]!, b = yy[i]!, d = Math.hypot(b.x - a.x, b.y - a.y);
+            for (let t = 0; t <= d; t += 2) {
+              const q = { x: a.x + ((b.x - a.x) * t) / d, y: a.y + ((b.y - a.y) * t) / d };
+              if (Math.hypot(q.x - son.x, q.y - son.y) > 3) expect(p.binalar.some((bb) => icinde(q, bb)), `${tip} ${k}: yaya yolu binadan geçiyor (${q.x.toFixed(0)},${q.y.toFixed(0)})`).toBe(false);
+              expect(govdeler.some((g) => icinde(q, g)), `${tip} ${k}: yaya yolu peronda duran otobüsün içinden geçiyor (${q.x.toFixed(0)},${q.y.toFixed(0)})`).toBe(false);
+            }
+          }
+        }
         for (let i = 0; i < k; i++) {
           const ad = `${tip} ${k} peron ${i + 1}`;
           for (const q of govdeler[i]!) {
@@ -97,6 +117,8 @@ describe("otogar planı", () => {
           for (const yol of [g, gm, cy, bg, bc]) for (let m = 0; m < yol.boy; m += 6) {
             const q = yolNoktasi(yol, m);
             expect(asfalt(q), `${ad}: otobüs asfalt dışından geçiyor (${q.x.toFixed(0)},${q.y.toFixed(0)})`).toBe(true);
+            // Otobüs yaya meydanına ve taksi yoluna girmez
+            for (const m2 of [...(p.meydanlar ?? []), ...(p.taksiYollari ?? [])]) expect(icinde(q, m2), `${ad}: otobüs meydandan ya da taksi yolundan geçiyor (${q.x.toFixed(0)},${q.y.toFixed(0)})`).toBe(false);
           }
           for (const q of [yolNoktasi(bg, 0), yolNoktasi(bc, bc.boy)]) expect(q.x > 0 && q.x < p.W && q.y > 0, `${ad}: bekleme yolu ekran dışına taşıyor`).toBe(true);
           for (const yol of [bg, bc]) for (let m = 0; m < yol.boy; m += 6) {

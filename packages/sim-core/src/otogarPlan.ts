@@ -59,6 +59,8 @@ export interface OtogarPlani {
   /** Binanın meydana açılan kapıları ve meydana gelinen yerler (taksi, otopark): yolcular aralarında yürür. */
   icKapilar?: PlanNokta[];
   meydanGirisleri?: PlanNokta[];
+  /** Caddeden (taksi cebinden) bina kapısına giden yaya yolları (taş döşeme); otobüs yolunu kestiği yerde yaya geçidi. */
+  yayaYollari?: PlanNokta[][];
   /** Bekleme alanına bağlantı (verilmezse kenar servis yollarından aranır): gelis yolu altY koridorundan şeridin j.
    *  noktasına, gidis yolu şeridin j. noktasından üst koridora çıkan servis yoluna. */
   servis?: { gelis: { yol: PlanNokta[]; j: number }; gidis: { yol: PlanNokta[]; j: number } };
@@ -106,6 +108,19 @@ function sirala(out: PeronYeri[], k: number, bas: PlanNokta, t: PlanNokta, yon: 
 
 function yolEkle(H: number) { return { y: H - YOL_GEN / 2 - 6, genislik: YOL_GEN }; }
 
+/** Cadde kenarında yaya meydanı (x1..x2, yUst'ten cebe kadar) ve önünde caddeden girilen taksi cebi. */
+function caddeMeydani(x1: number, x2: number, yUst: number, yolUst: number) {
+  const cep = yolUst - 22;
+  return {
+    meydan: dikdortgen(x1, yUst, x2, cep),
+    taksiYolu: dikdortgen(x1 + 6, cep, x2 - 6, yolUst),
+    // Caddenin üst şeridi batıya akar: taksiler cebe doğudan girip batıya bakarak sıralanır
+    taksi: { tur: "taksi" as const, x: x1 + 28, y: cep + 11, r: 0, aci: Math.PI },
+    /** Taksiden inen yolcunun meydana çıktığı yer. */
+    giris: n(x1 + 40, cep - 5),
+  };
+}
+
 function duz(k: number): HamPlan {
   const W = Math.max(320, k * P + 140), H = 300;
   const yol = yolEkle(H);
@@ -113,20 +128,30 @@ function duz(k: number): HamPlan {
   const x0 = (W - k * P) / 2;
   const peronlar: PeronYeri[] = [];
   sirala(peronlar, k, n(x0, curb), n(1, 0), n(0, 1), 0);
-  const alt = yol.y + 8, ust = yol.y - 8;
+  const alt = yol.y + 8;
+  // Yolcular caddedeki meydandan (taksi cebi önünde) binanın iki ucundaki kaldırıma yürür, şeridi yaya geçidinden geçer
+  const yolUst = yol.y - YOL_GEN / 2;
+  const cm = caddeMeydani(W / 2 - 50, W / 2 + 50, serit + 26, yolUst);
+  const kapilar = [n(x0 + k * P * 0.25, binaY), n(x0 + k * P * 0.75, binaY)];
+  const yy = (serit + 26 + yolUst - 22) / 2;
   return {
     tip: "duz", W, H, yol, peronlar,
     binalar: [dikdortgen(x0 - 20, 22, x0 + k * P + 20, binaY)],
     kaldirimlar: [dikdortgen(x0 - 26, binaY, x0 + k * P + 26, curb)],
     avlular: [dikdortgen(18, curb, W - 18, yol.y - YOL_GEN / 2)],
     rotalar: [{ giris: [n(-70, alt), n(30, alt)], serit: [n(30, serit + 22), n(30, serit), n(W - 30, serit), n(W - 30, serit + 22)], cikis: [n(W - 30, alt), n(W + 70, alt)] }],
-    kapilar: [n(x0 + k * P * 0.25, binaY), n(x0 + k * P * 0.75, binaY)],
+    kapilar,
     susler: [
       ...[0, 1, 2, 3].map((i) => ({ tur: "agac" as const, x: 14 + i * 2, y: 30 + i * 16, r: 9 })),
       ...[0, 1, 2, 3].map((i) => ({ tur: "agac" as const, x: W - 14 - i * 2, y: 30 + i * 16, r: 9 })),
-      { tur: "taksi", x: x0 - 16, y: ust - 30, r: 0, aci: 0 }, { tur: "taksi", x: x0 + 12, y: ust - 30, r: 0, aci: 0 },
+      cm.taksi,
     ],
     tabela: { x: W / 2, y: (22 + binaY) / 2, aci: 0, boy: 14 },
+    meydanlar: [cm.meydan], taksiYollari: [cm.taksiYolu],
+    yayaYollari: [-1, 1].map((s) => {
+      const xk = W / 2 + s * (k * P / 2 + 14);
+      return [cm.giris, n(W / 2 + s * 46, yy), n(xk, yy), n(xk, curb - 6), n(kapilar[s < 0 ? 0 : 1]!.x, curb - 6), kapilar[s < 0 ? 0 : 1]!];
+    }),
   };
 }
 
@@ -135,7 +160,8 @@ function cift(k: number): HamPlan {
   const uz = Math.max(kUst, kAlt) * P;
   const W = Math.max(360, uz + 170);
   const binaUst = 30 + SERIT + KALDIRIM + 20, binaAlt = binaUst + 58;
-  const H = binaAlt + KALDIRIM + SERIT + 74;
+  // Alttaki şeritle cadde arasında yaya meydanı ve taksi cebi için pay
+  const H = binaAlt + KALDIRIM + SERIT + 74 + 50;
   const yol = yolEkle(H);
   const x0 = (W - uz) / 2;
   const curbU = binaUst - KALDIRIM, curbA = binaAlt + KALDIRIM;
@@ -145,6 +171,10 @@ function cift(k: number): HamPlan {
   sirala(peronlar, kAlt, n(x0, curbA), n(1, 0), n(0, 1), 0);
   const alt = yol.y + 8;
   const sU = curbU - SERIT, sA = curbA + SERIT;
+  const yolUst = yol.y - YOL_GEN / 2;
+  const cm = caddeMeydani(W / 2 - 60, W / 2 + 60, sA + 26, yolUst);
+  const kapilar = [n(x0 + uz * 0.2, binaUst), n(x0 + uz * 0.6, binaUst), n(x0 + uz * 0.4, binaAlt), n(x0 + uz * 0.8, binaAlt)];
+  const yy = (sA + 26 + yolUst - 22) / 2;
   return {
     tip: "cift", W, H, yol, peronlar,
     binalar: [dikdortgen(x0 - 24, binaUst, x0 + uz + 24, binaAlt)],
@@ -154,12 +184,15 @@ function cift(k: number): HamPlan {
       { giris: [n(-70, alt), n(30, alt)], serit: [n(30, sA + 24), n(30, sA), n(W - 30, sA), n(W - 30, sA + 24)], cikis: [n(W - 30, alt), n(W + 70, alt)] },
       { giris: [n(-70, alt), n(24, alt)], serit: [n(24, sA), n(24, sU), n(W - 24, sU), n(W - 24, sA)], cikis: [n(W - 24, alt), n(W + 70, alt)] },
     ],
-    kapilar: [n(x0 + uz * 0.2, binaUst), n(x0 + uz * 0.6, binaUst), n(x0 + uz * 0.4, binaAlt), n(x0 + uz * 0.8, binaAlt)],
-    susler: [
-      { tur: "agac", x: 40, y: (binaUst + binaAlt) / 2, r: 11 }, { tur: "agac", x: W - 40, y: (binaUst + binaAlt) / 2, r: 11 },
-      { tur: "otopark", x: W / 2, y: 10, r: 0 },
-    ],
+    kapilar,
+    susler: [cm.taksi],
     tabela: { x: W / 2, y: (binaUst + binaAlt) / 2, aci: 0, boy: 16 },
+    meydanlar: [cm.meydan], taksiYollari: [cm.taksiYolu],
+    // Meydandan alt şeridi yaya geçidinden geçip binanın alt kaldırımına, oradan kapıya
+    yayaYollari: [-1, 1].map((s) => {
+      const xk = W / 2 + s * (uz / 2 + 15), kp = kapilar[s < 0 ? 2 : 3]!;
+      return [cm.giris, n(W / 2 + s * 56, yy), n(xk, yy), n(xk, curbA - 6), n(kp.x, curbA - 6), kp];
+    }),
   };
 }
 
@@ -186,6 +219,10 @@ function u(k: number): HamPlan {
   const kanatAlt = ys + yanUz + 16;
   const alt = yol.y + 8;
   const gir = sx1 - 30, cik = sx2 + 30;
+  // Kanatların caddeye bakan uçlarında giriş kapısı, önünde meydan ve taksi cebi (otobüs yolunu kesmeden)
+  const yolUst = yol.y - YOL_GEN / 2;
+  const cmS = caddeMeydani(10, gir - 28, kanatAlt, yolUst), cmD = caddeMeydani(cik + 28, W - 10, kanatAlt, yolUst);
+  const kS = n(kanat / 2, kanatAlt), kD = n(W - kanat / 2, kanatAlt);
   return {
     tip: "u", W, H, yol, peronlar,
     binalar: [[n(0, 0), n(W, 0), n(W, kanatAlt), n(W - kanat, kanatAlt), n(W - kanat, kanat), n(kanat, kanat), n(kanat, kanatAlt), n(0, kanatAlt)]],
@@ -200,9 +237,12 @@ function u(k: number): HamPlan {
     susler: [
       { tur: "havuz", x: W / 2, y: (sy + kanatAlt) / 2 + 10, r: Math.min(26, (sx2 - sx1) / 6) },
       ...[0.3, 0.7].flatMap((fx) => [0.35, 0.75].map((fy) => ({ tur: "agac" as const, x: sx1 + (sx2 - sx1) * fx, y: sy + (kanatAlt - sy) * fy + 10, r: 10 }))),
-      { tur: "taksi", x: W / 2 - 30, y: yol.y - YOL_GEN / 2 - 12, r: 0, aci: 0 }, { tur: "taksi", x: W / 2, y: yol.y - YOL_GEN / 2 - 12, r: 0, aci: 0 }, { tur: "taksi", x: W / 2 + 30, y: yol.y - YOL_GEN / 2 - 12, r: 0, aci: 0 },
+      cmS.taksi, cmD.taksi,
     ],
     tabela: { x: W / 2, y: kanat / 2, aci: 0, boy: 15 },
+    meydanlar: [cmS.meydan, cmD.meydan], taksiYollari: [cmS.taksiYolu, cmD.taksiYolu],
+    icKapilar: [kS, kD],
+    yayaYollari: [[cmS.giris, n(kS.x, kanatAlt + 12), kS], [cmD.giris, n(kD.x, kanatAlt + 12), kD]],
   };
 }
 
@@ -213,7 +253,8 @@ function halka(k: number): HamPlan {
   const kanat = 54, ic = kanat + KALDIRIM, kose = L + 12;
   const kenar = yanK * P + 2 * kose;
   const W = Math.max(400, kenar + 2 * ic), Hb = Math.max(400, kenar + 2 * ic);
-  const H = Hb + YOL_GEN + 26;
+  // Alt kanadın dış cephesi caddeye bakar: önünde meydan ve taksi cebi için pay
+  const H = Hb + YOL_GEN + 26 + 44;
   const yol = yolEkle(H);
   const peronlar: PeronYeri[] = [];
   const x0 = ic + kose + (W - 2 * (ic + kose) - yanK * P) / 2;
@@ -231,6 +272,9 @@ function halka(k: number): HamPlan {
   const s = ic + SERIT;
   const alt = yol.y + 8;
   const kp1 = kapiX - 16, kp2 = kapiX + 16;
+  const yolUst = yol.y - YOL_GEN / 2;
+  const cmS = caddeMeydani(14, kp1 - 40, Hb, yolUst), cmD = caddeMeydani(kp2 + 40, W - 14, Hb, yolUst);
+  const kS = n(W * 0.25, Hb), kD = n(W * 0.75, Hb);
   return {
     tip: "halka", W, H, yol, peronlar,
     binalar: [
@@ -247,8 +291,12 @@ function halka(k: number): HamPlan {
     susler: [
       { tur: "cami", x: W / 2, y: Hb / 2, r: Math.min(40, (W - 2 * s) / 5) },
       ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => ({ tur: "agac" as const, x: W / 2 + a! * (W - 2 * s) * 0.3, y: Hb / 2 + b! * (Hb - 2 * s) * 0.3, r: 11 })),
+      cmS.taksi, cmD.taksi,
     ],
     tabela: { x: W / 2, y: kanat / 2, aci: 0, boy: 16 },
+    meydanlar: [cmS.meydan, cmD.meydan], taksiYollari: [cmS.taksiYolu, cmD.taksiYolu],
+    icKapilar: [kS, kD],
+    yayaYollari: [[cmS.giris, n(kS.x, Hb + 10), kS], [cmD.giris, n(kD.x, Hb + 10), kD]],
   };
 }
 
@@ -274,6 +322,13 @@ function yay(k: number): HamPlan {
   const alt = yol.y + 8;
   const serit = yayNoktalari(rs, aci0 - 0.05, aci1 + 0.05, 30);
   const ilk = serit[0]!, son = serit[serit.length - 1]!;
+  // Binanın iki ucu caddeye bakar: uçtaki kapıdan meydana inen yaya yolu, meydanın önünde taksi cebi
+  const yolUst = yol.y - YOL_GEN / 2, Rm = (Rd + Rb) / 2;
+  const uclar = [ba - 0.012, bb + 0.012].map((a) => n(cx + Math.cos(a) * Rm, cy + Math.sin(a) * Rm));
+  // Meydan en az 80 geniş (üç taksi sığsın): şeride yakınsa dışa doğru genişler
+  const sS = Math.min(ilk.x - 30, uclar[0]!.x + 45), sD = Math.max(son.x + 30, uclar[1]!.x - 45);
+  const cmS = caddeMeydani(Math.max(10, Math.min(uclar[0]!.x - 45, sS - 80)), sS, yolUst - 56, yolUst);
+  const cmD = caddeMeydani(sD, Math.min(W - 10, Math.max(uclar[1]!.x + 45, sD + 80)), yolUst - 56, yolUst);
   return {
     tip: "yay", W, H, yol, peronlar,
     binalar: [[...yayNoktalari(Rb, ba, bb), ...yayNoktalari(Rd, bb, ba)]],
@@ -284,10 +339,12 @@ function yay(k: number): HamPlan {
     susler: [
       { tur: "havuz", x: cx, y: cy - rs * 0.35, r: 20 },
       { tur: "agac", x: cx - 50, y: cy - rs * 0.3, r: 10 }, { tur: "agac", x: cx + 50, y: cy - rs * 0.3, r: 10 },
-      { tur: "agac", x: 20, y: 30, r: 11 }, { tur: "agac", x: W - 20, y: 30, r: 11 },
-      { tur: "taksi", x: cx - 20, y: yol.y - YOL_GEN / 2 - 12, r: 0, aci: 0 }, { tur: "taksi", x: cx + 10, y: yol.y - YOL_GEN / 2 - 12, r: 0, aci: 0 },
+      cmS.taksi, cmD.taksi,
     ],
     tabela: { x: cx, y: cy - (Rd + Rb) / 2, aci: 0, boy: 15 },
+    meydanlar: [cmS.meydan, cmD.meydan], taksiYollari: [cmS.taksiYolu, cmD.taksiYolu],
+    icKapilar: uclar,
+    yayaYollari: [[cmS.giris, n(uclar[0]!.x, yolUst - 56 + 8), uclar[0]!], [cmD.giris, n(uclar[1]!.x, yolUst - 56 + 8), uclar[1]!]],
   };
 }
 
@@ -349,7 +406,7 @@ function yarimhalka(k: number): HamPlan {
       { tur: "havuz", x: cx - 72, y: cy + 38, r: 15 }, { tur: "havuz", x: cx + 72, y: cy + 38, r: 15 },
       { tur: "otopark", x: cx - 67, y: cy + 124, r: 52 }, { tur: "otopark", x: cx + 67, y: cy + 124, r: 52 },
       ...[-1, 1].flatMap((s) => [{ tur: "agac" as const, x: cx + s * 118, y: cy + 18, r: 8 }, { tur: "agac" as const, x: cx + s * 132, y: cy + 52, r: 8 }, { tur: "agac" as const, x: cx + s * 30, y: cy + 56, r: 7 }]),
-      { tur: "taksi", x: cx - 36, y: cy + 76, r: 0, aci: 0 }, { tur: "taksi", x: cx + 150, y: cy + 76, r: 0, aci: 0 },
+      { tur: "taksi", x: cx - 60, y: cy + 76, r: 0, aci: 0 }, { tur: "taksi", x: cx + 150, y: cy + 76, r: 0, aci: 0 },
     ],
     tabela: { x: cx, y: cy - (Rd + Ri) / 2, aci: 0, boy: 15 },
     meydanlar: [[...yayN(Ri - 1, Math.PI, Math.PI * 2, 24), n(cx + Ri + 44, cy), n(cx + Ri + 44, cy + 70), n(cx - Ri - 44, cy + 70), n(cx - Ri - 44, cy)]],
@@ -367,14 +424,17 @@ const KENAR = 34;
  *  iki yana da alanı avluya ve yola bağlayan servis yolları ekler: otobüsler hep asfalttan gider. */
 function beklemeEkle(p: HamPlan): OtogarPlani {
   const D = BEKLEME_DERIN, M = KENAR;
+  // Aynı nokta nesnesi birden çok yerde kullanılabilir (kapı hem kapılarda hem yaya yolunda): bir kez kaydırılır
+  const gorulen = new WeakSet<object>();
   const kay = (o: unknown, anahtar = ""): void => {
     if (Array.isArray(o)) { for (const x of o) kay(x); return; }
-    if (!o || typeof o !== "object" || anahtar === "n") return;
+    if (!o || typeof o !== "object" || anahtar === "n" || gorulen.has(o)) return;
+    gorulen.add(o);
     const r = o as Record<string, unknown>;
     if (typeof r.x === "number" && typeof r.y === "number") { r.y = (r.y as number) + D; r.x = (r.x as number) + M; }
     for (const [k, v] of Object.entries(r)) if (v && typeof v === "object") kay(v, k);
   };
-  kay(p.binalar); kay(p.kaldirimlar); kay(p.avlular); kay(p.meydanlar); kay(p.taksiYollari); kay(p.icKapilar); kay(p.meydanGirisleri); kay(p.servis); kay(p.rotalar); kay(p.peronlar); kay(p.kapilar); kay(p.susler); kay(p.tabela);
+  kay(p.binalar); kay(p.kaldirimlar); kay(p.avlular); kay(p.meydanlar); kay(p.taksiYollari); kay(p.icKapilar); kay(p.meydanGirisleri); kay(p.yayaYollari); kay(p.servis); kay(p.rotalar); kay(p.peronlar); kay(p.kapilar); kay(p.susler); kay(p.tabela);
   p.yol.y += D;
   p.H += D;
   p.W += 2 * M;
