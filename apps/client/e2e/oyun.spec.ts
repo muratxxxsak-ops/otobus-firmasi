@@ -366,7 +366,8 @@ test("borsa: rakip hissesi alınır, kredi çekilir", async ({ page }) => {
   const hisseler = page.getByLabel(/^Hisse /);
   await expect(hisseler).toHaveCount(3);
   await expect(hisseler.first()).toContainText("(sen)");
-  const rakip = hisseler.nth(1);
+  // Liste firma değerine göre sıralanır, rakiplerin sırası oyun akarken değişebilir: kartı sırasıyla değil adıyla tut
+  const rakip = page.getByLabel((await hisseler.nth(1).getAttribute("aria-label"))!, { exact: true });
   await rakip.locator(".kart-baslik").click();
   await rakip.getByRole("button", { name: "10.000", exact: true }).click();
   await rakip.getByRole("button", { name: "Al", exact: true }).click();
