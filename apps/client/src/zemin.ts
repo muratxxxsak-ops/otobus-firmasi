@@ -13,6 +13,10 @@ export interface ZeminBilgisi {
   asfalt: PlanNokta[][];
   /** Otobüs gövdesinin köşelerinin izi: virajda gövde şeritten taşar, asfalt orada genişler. */
   iz: PlanNokta[][];
+  /** Şeritlerin gövde izine göre pürüzsüzce genişlemiş kenarı (çokgen): iz tek tek çizilince kenar testere dişi oluyordu. */
+  kenarlar: { asfalt: PlanNokta[]; bordur: PlanNokta[] }[];
+  /** Şeride yakın olmayan, ayrıca çizilen iz parçaları. */
+  izKalan: PlanNokta[][];
   /** Ana şerit (giriş + avlu şeridi + çıkış): kenar çizgisi ve oklar. */
   anaSerit: PlanNokta[];
   /** Bekleme alanına gidip gelen yollar: yalnız oklar. */
@@ -81,6 +85,85 @@ function seyrelt(p: PlanNokta[], adim = 5): PlanNokta[] {
   return out;
 }
 
+/**
+ * Gövde izini en yakın şeride bağla: her şerit noktasında iki yana gereken genişlik bulunur,
+ * kayan en büyük + kayan ortalama ile yumuşatılır (ortalama penceresi en büyük penceresinden küçük: iz hep içte kalır).
+ */
+function kenarHesapla(seritler: PlanNokta[][], iz: PlanNokta[][], izMerkez: PlanNokta[][], onler: PlanNokta[][], bekleme: PlanNokta[]) {
+  const HUC = 24, MAKS = 50, yari = ASFALT_GEN / 2;
+  const g = new Map<string, [number, number][]>();
+  seritler.forEach((s, si) => s.forEach((q, i) => { const k = `${Math.floor(q.x / HUC)},${Math.floor(q.y / HUC)}`; (g.get(k) ?? g.set(k, []).get(k)!).push([si, i]); }));
+  const sol = seritler.map((s) => new Float64Array(s.length).fill(yari));
+  const sag = seritler.map((s) => new Float64Array(s.length).fill(yari));
+  const izKalan: PlanNokta[][] = [];
+  const disarida = (q: PlanNokta) => !icinde(q, bekleme) && !onler.some((o) => icinde(q, o));
+  const enYakin = (q: PlanNokta, sinir: number) => {
+    let en: [number, number] | null = null, ed = sinir;
+    const i0 = Math.floor(q.x / HUC), j0 = Math.floor(q.y / HUC);
+    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) for (const h of g.get(`${i0 + a},${j0 + b}`) ?? []) {
+      const p = seritler[h[0]]![h[1]]!, d = Math.hypot(p.x - q.x, p.y - q.y);
+      if (d < ed) { ed = d; en = h; }
+    }
+    return en;
+  };
+  iz.forEach((y, yi) => {
+    let parca: PlanNokta[] = [];
+    y.forEach((q, qi) => {
+      // Yalnız gövdesi şeritte olan otobüsün taşan köşesi şeridi genişletir (kesişen yolun izi şişirmesin)
+      const merkezSeritte = enYakin(izMerkez[yi]![qi]!, yari + 2) !== null;
+      let en: [number, number] | null = null, ed = MAKS;
+      const i0 = Math.floor(q.x / HUC), j0 = Math.floor(q.y / HUC);
+      for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) for (const h of g.get(`${i0 + a},${j0 + b}`) ?? []) {
+        const p = seritler[h[0]]![h[1]]!, d = Math.hypot(p.x - q.x, p.y - q.y);
+        if (d < ed) { ed = d; en = h; }
+      }
+      const gerek = ed + IZ_GEN / 2;
+      if (en && (gerek <= yari || (merkezSeritte && disarida(q)))) {
+        if (gerek > yari) {
+          const s = seritler[en[0]]!, i = en[1], a = s[Math.max(0, i - 1)]!, b = s[Math.min(s.length - 1, i + 1)]!, p = s[i]!;
+          const yan = (b.x - a.x) * (q.y - p.y) - (b.y - a.y) * (q.x - p.x);
+          const arr = (yan > 0 ? sol : sag)[en[0]]!;
+          arr[i] = Math.max(arr[i]!, gerek);
+        }
+        if (parca.length > 1) izKalan.push(parca);
+        parca = [];
+      } else parca.push(q);
+    });
+    if (parca.length > 1) izKalan.push(parca);
+  });
+  const yumusat = (v: Float64Array) => {
+    const n = v.length, M = 7, O = 6, m = new Float64Array(n), o = new Float64Array(n);
+    for (let i = 0; i < n; i++) { let x = 0; for (let j = Math.max(0, i - M); j <= Math.min(n - 1, i + M); j++) x = Math.max(x, v[j]!); m[i] = x; }
+    for (let i = 0; i < n; i++) { let t = 0, c = 0; for (let j = i - O; j <= i + O; j++) { t += m[Math.max(0, Math.min(n - 1, j))]!; c++; } o[i] = Math.max(t / c, v[i]!); }
+    return o;
+  };
+  const kenarlar: { asfalt: PlanNokta[]; bordur: PlanNokta[] }[] = [];
+  seritler.forEach((s, si) => {
+    const L = yumusat(sol[si]!), R = yumusat(sag[si]!);
+    // Yalnız genişleyen parçalar çokgen olur
+    let i = 0;
+    while (i < s.length) {
+      if (L[i]! <= yari + 0.5 && R[i]! <= yari + 0.5) { i++; continue; }
+      let j = i;
+      while (j < s.length && (L[j]! > yari + 0.5 || R[j]! > yari + 0.5)) j++;
+      const a0 = Math.max(0, i - 1), a1 = Math.min(s.length - 1, j);
+      const yap = (ek: number) => {
+        const ust: PlanNokta[] = [], alt: PlanNokta[] = [];
+        for (let k = a0; k <= a1; k++) {
+          const a = s[Math.max(0, k - 1)]!, b = s[Math.min(s.length - 1, k + 1)]!, p = s[k]!;
+          const u = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / u, ny = (b.x - a.x) / u;
+          ust.push({ x: p.x + nx * (L[k]! + ek), y: p.y + ny * (L[k]! + ek) });
+          alt.push({ x: p.x - nx * (R[k]! + ek), y: p.y - ny * (R[k]! + ek) });
+        }
+        return [...ust, ...alt.reverse()];
+      };
+      kenarlar.push({ asfalt: yap(0), bordur: yap(2) });
+      i = j;
+    }
+  });
+  return { kenarlar, izKalan };
+}
+
 export function zeminBilgisi(plan: OtogarPlani): ZeminBilgisi {
   const var_ = onbellek.get(plan);
   if (var_) return var_;
@@ -88,14 +171,19 @@ export function zeminBilgisi(plan: OtogarPlani): ZeminBilgisi {
   const servis: PlanNokta[][] = [];
   const orta = Math.floor(plan.bekleme.yerler.length / 2);
   const parkY = plan.bekleme.alan[2]!.y;
-  const iz: PlanNokta[][] = [];
+  const iz: PlanNokta[][] = [], izMerkez: PlanNokta[][] = [];
   const izEkle = (y: Yol) => {
-    const k: PlanNokta[][] = [[], [], [], []];
-    for (let m = 0; m <= y.boy; m += 4) {
-      const n = yolNoktasi(y, m), dx = Math.cos(n.aci), dy = Math.sin(n.aci);
+    const k: PlanNokta[][] = [[], [], [], []], m: PlanNokta[] = [];
+    for (let u = 0; u <= y.boy; u += 4) {
+      const n = yolNoktasi(y, u); m.push({ x: n.x, y: n.y });
+      const dx = Math.cos(n.aci), dy = Math.sin(n.aci);
       ([[1, 1], [1, -1], [-1, 1], [-1, -1]] as const).forEach(([a, b], i) => k[i]!.push({ x: n.x + dx * (OTOBUS_BOY / 2) * a - dy * (OTOBUS_EN / 2) * b, y: n.y + dy * (OTOBUS_BOY / 2) * a + dx * (OTOBUS_EN / 2) * b }));
     }
-    for (const x of k) iz.push(seyrelt(x, 4));
+    for (const x of k) {
+      const ki: PlanNokta[] = [], mi: PlanNokta[] = [];
+      x.forEach((q, i) => { const l = ki[ki.length - 1]; if (!l || i === x.length - 1 || Math.hypot(q.x - l.x, q.y - l.y) >= 4) { ki.push(q); mi.push(m[i]!); } });
+      iz.push(ki); izMerkez.push(mi);
+    }
   };
   for (const p of plan.peronlar) {
     const g = gelisYolu(plan, p), gm = geriManevra(plan, p), cy = cikisYolu(plan, p);
@@ -114,6 +202,7 @@ export function zeminBilgisi(plan: OtogarPlani): ZeminBilgisi {
   const anaSerit = seyrelt(r.length ? yolYap([...r[0]!.giris, ...r[0]!.serit, ...r[0]!.cikis], false, 30).p : [], 4);
   for (const x of r.slice(1)) asfalt.push(seyrelt(yolYap([...x.giris, ...x.serit, ...x.cikis], false, 30).p));
   asfalt.push(anaSerit);
+  const { kenarlar, izKalan } = kenarHesapla([anaSerit, ...asfalt.slice(asfalt.length - r.length, -1)], iz, izMerkez, peronOnleri(plan), plan.bekleme.alan);
 
   // Yakınlık sorgusu için ızgara
   const HUC = 24;
@@ -123,7 +212,7 @@ export function zeminBilgisi(plan: OtogarPlani): ZeminBilgisi {
     (izgara.get(k) ?? izgara.set(k, []).get(k)!).push(q);
   }
   const izIzgara = new Map<string, PlanNokta[]>();
-  for (const y of iz) for (const q of y) {
+  for (const y of [...iz, ...kenarlar.map((k) => k.asfalt)]) for (const q of y) {
     const k = `${Math.floor(q.x / HUC)},${Math.floor(q.y / HUC)}`;
     (izIzgara.get(k) ?? izIzgara.set(k, []).get(k)!).push(q);
   }
@@ -231,7 +320,7 @@ export function zeminBilgisi(plan: OtogarPlani): ZeminBilgisi {
       if (!engel(x, y, 2) && asfaltaUzak(x, y, ASFALT_GEN / 2 + 3)) { bayraklar.push({ x, y, boy: 34 }); break; }
     }
   }
-  const z = { asfalt, iz, anaSerit, servis, agaclar, lambalar, bayraklar, gecitler };
+  const z = { asfalt, iz, kenarlar, izKalan, anaSerit, servis, agaclar, lambalar, bayraklar, gecitler };
   onbellek.set(plan, z);
   return z;
 }
@@ -293,13 +382,14 @@ function zeminIc(c: CanvasRenderingContext2D, plan: OtogarPlani): void {
   let yp = yolOnbellek.get(plan);
   if (!yp) { yp = yolYolu(z.asfalt); yolOnbellek.set(plan, yp); }
   let ip = izOnbellek.get(plan);
-  if (!ip) { ip = yolYolu(z.iz); izOnbellek.set(plan, ip); }
+  if (!ip) { ip = yolYolu(z.izKalan); izOnbellek.set(plan, ip); }
   c.lineJoin = "round"; c.lineCap = "round";
   c.strokeStyle = "#b8b4a8"; c.lineWidth = ASFALT_GEN + 4; c.stroke(yp); c.lineWidth = IZ_GEN + 4; c.stroke(ip);
+  c.fillStyle = "#b8b4a8"; for (const k of z.kenarlar) { cokgen(c, k.bordur); c.fill(); }
   const onler = peronOnleri(plan);
   for (const o of onler) { cokgen(c, o); c.strokeStyle = "#b8b4a8"; c.lineWidth = 4; c.stroke(); }
   c.strokeStyle = "#3b3e44"; c.lineWidth = ASFALT_GEN; c.stroke(yp); c.lineWidth = IZ_GEN; c.stroke(ip);
-  c.fillStyle = "#3b3e44"; c.strokeStyle = "#3b3e44"; c.lineWidth = 1;
+  c.fillStyle = "#3b3e44"; for (const k of z.kenarlar) { cokgen(c, k.asfalt); c.fill(); } c.strokeStyle = "#3b3e44"; c.lineWidth = 1;
   for (const o of onler) { cokgen(c, o); c.fill(); c.stroke(); }
   // Yaya meydanı (taş döşeme) ve taksi yolu
   for (const m of plan.meydanlar ?? []) {

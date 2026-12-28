@@ -392,9 +392,9 @@ function yarimhalka(k: number): HamPlan {
     kaldirimlar: [[...yayN(R, ba, bb), ...yayN(Rd, bb, ba)]],
     avlular: [dikdortgen(8, -12, W - 8, yolUst)],
     rotalar: [{
-      giris: [n(W + 70, kuzey), n(gxG + 26, kuzey), n(gxG, kuzey - 26), n(gxG, dis[0]!.y + 30)],
+      giris: [n(W + 70, kuzey), n(gxG + 12, kuzey), n(gxG, kuzey - 12), n(gxG, dis[0]!.y + 30)],
       serit,
-      cikis: [n(gxC, icSon.y + 30), n(gxC, kuzey - 26), n(gxC - 26, kuzey), n(-70, kuzey)],
+      cikis: [n(gxC, icSon.y + 30), n(gxC, kuzey - 12), n(gxC - 12, kuzey), n(-70, kuzey)],
     }],
     servis: {
       gelis: { yol: [n(sagX, altY), n(sagX, serit[jGel]!.y - 70)], j: jGel },
@@ -467,7 +467,8 @@ function giseBul(p: HamPlan): OtogarPlani["giseler"] {
       const a = yol[i]!, b = yol[i + 1]!;
       if (yukari ? a.y > sinir && b.y <= sinir : a.y < sinir && b.y >= sinir) {
         const t = (sinir - a.y) / (b.y - a.y || 1);
-        return { x: a.x + (b.x - a.x) * t, y: sinir, aci: Math.atan2(b.y - a.y, b.x - a.x) };
+        // Gişe avlu sınırına dik oturur (yol çapraz gelse de bariyer düz durur)
+        return { x: a.x + (b.x - a.x) * t, y: sinir, aci: yukari ? -Math.PI / 2 : Math.PI / 2 };
       }
     }
   };
