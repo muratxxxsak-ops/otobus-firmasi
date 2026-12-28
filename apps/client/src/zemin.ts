@@ -1,6 +1,6 @@
 import {
-  beklemedenGelisYolu, beklemeyeGidisYolu, cikisYolu, gelisYolu, geriManevra, yolYap,
-  type OtogarPlani, type PlanNokta,
+  beklemedenGelisYolu, beklemeyeGidisYolu, cikisYolu, gelisYolu, geriManevra, OTOBUS_BOY, OTOBUS_EN, yolNoktasi, yolYap,
+  type OtogarPlani, type PlanNokta, type Yol,
 } from "@otobus/sim-core";
 
 /**
@@ -11,6 +11,8 @@ import {
 export interface ZeminBilgisi {
   /** Otobüslerin geçtiği bütün yollar (sık noktalı). */
   asfalt: PlanNokta[][];
+  /** Otobüs gövdesinin köşelerinin izi: virajda gövde şeritten taşar, asfalt orada genişler. */
+  iz: PlanNokta[][];
   /** Ana şerit (giriş + avlu şeridi + çıkış): kenar çizgisi ve oklar. */
   anaSerit: PlanNokta[];
   /** Bekleme alanına gidip gelen yollar: yalnız oklar. */
@@ -39,6 +41,7 @@ function cizgiyeUzaklik(q: PlanNokta, y: PlanNokta[]): number {
 }
 
 export const ASFALT_GEN = 26;
+export const IZ_GEN = 6;
 const PERON_DERIN = 80;
 
 /** Peronların önündeki park cepleri: her peronun iki çizgisi arası ve yan yana peronların arası tek asfalt. */
@@ -85,9 +88,22 @@ export function zeminBilgisi(plan: OtogarPlani): ZeminBilgisi {
   const servis: PlanNokta[][] = [];
   const orta = Math.floor(plan.bekleme.yerler.length / 2);
   const parkY = plan.bekleme.alan[2]!.y;
+  const iz: PlanNokta[][] = [];
+  const izEkle = (y: Yol) => {
+    const k: PlanNokta[][] = [[], [], [], []];
+    for (let m = 0; m <= y.boy; m += 4) {
+      const n = yolNoktasi(y, m), dx = Math.cos(n.aci), dy = Math.sin(n.aci);
+      ([[1, 1], [1, -1], [-1, 1], [-1, -1]] as const).forEach(([a, b], i) => k[i]!.push({ x: n.x + dx * (OTOBUS_BOY / 2) * a - dy * (OTOBUS_EN / 2) * b, y: n.y + dy * (OTOBUS_BOY / 2) * a + dx * (OTOBUS_EN / 2) * b }));
+    }
+    for (const x of k) iz.push(seyrelt(x, 4));
+  };
   for (const p of plan.peronlar) {
-    asfalt.push(seyrelt(gelisYolu(plan, p).p), seyrelt(geriManevra(plan, p).p), seyrelt(cikisYolu(plan, p).p));
-    for (const y of [beklemedenGelisYolu(plan, orta, p).p, beklemeyeGidisYolu(plan, p, orta).p]) {
+    const g = gelisYolu(plan, p), gm = geriManevra(plan, p), cy = cikisYolu(plan, p);
+    asfalt.push(seyrelt(g.p), seyrelt(gm.p), seyrelt(cy.p));
+    izEkle(g); izEkle(gm); izEkle(cy);
+    const bg = beklemedenGelisYolu(plan, orta, p), bc = beklemeyeGidisYolu(plan, p, orta);
+    izEkle(bg); izEkle(bc);
+    for (const y of [bg.p, bc.p]) {
       const s = seyrelt(y);
       asfalt.push(s);
       // Ok için bekleme alanının dışında kalan parça
@@ -106,11 +122,18 @@ export function zeminBilgisi(plan: OtogarPlani): ZeminBilgisi {
     const k = `${Math.floor(q.x / HUC)},${Math.floor(q.y / HUC)}`;
     (izgara.get(k) ?? izgara.set(k, []).get(k)!).push(q);
   }
-  const asfaltaUzak = (x: number, y: number, d: number) => {
+  const izIzgara = new Map<string, PlanNokta[]>();
+  for (const y of iz) for (const q of y) {
+    const k = `${Math.floor(q.x / HUC)},${Math.floor(q.y / HUC)}`;
+    (izIzgara.get(k) ?? izIzgara.set(k, []).get(k)!).push(q);
+  }
+  const yakin = (g: Map<string, PlanNokta[]>, x: number, y: number, d: number) => {
     const i0 = Math.floor((x - d) / HUC), i1 = Math.floor((x + d) / HUC), j0 = Math.floor((y - d) / HUC), j1 = Math.floor((y + d) / HUC);
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const q of izgara.get(`${i},${j}`) ?? []) if (Math.hypot(q.x - x, q.y - y) < d) return false;
-    return true;
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const q of g.get(`${i},${j}`) ?? []) if (Math.hypot(q.x - x, q.y - y) < d) return true;
+    return false;
   };
+  /** d: asfalt şerit ortasından istenen uzaklık; gövde izinden de (d - şerit yarısı + iz yarısı) kadar uzak olmalı. */
+  const asfaltaUzak = (x: number, y: number, d: number) => !yakin(izgara, x, y, d) && !yakin(izIzgara, x, y, Math.max(1, d - ASFALT_GEN / 2 + IZ_GEN / 2));
   const yolUst = plan.yol.y - plan.yol.genislik / 2;
   const onler = peronOnleri(plan);
   const yayalar = plan.yayaYollari ?? [];
@@ -208,7 +231,7 @@ export function zeminBilgisi(plan: OtogarPlani): ZeminBilgisi {
       if (!engel(x, y, 2) && asfaltaUzak(x, y, ASFALT_GEN / 2 + 3)) { bayraklar.push({ x, y, boy: 34 }); break; }
     }
   }
-  const z = { asfalt, anaSerit, servis, agaclar, lambalar, bayraklar, gecitler };
+  const z = { asfalt, iz, anaSerit, servis, agaclar, lambalar, bayraklar, gecitler };
   onbellek.set(plan, z);
   return z;
 }
@@ -219,6 +242,7 @@ function yolYolu(yollar: PlanNokta[][]): Path2D {
   return p;
 }
 const yolOnbellek = new WeakMap<OtogarPlani, Path2D>();
+const izOnbellek = new WeakMap<OtogarPlani, Path2D>();
 
 function oklar(c: CanvasRenderingContext2D, y: PlanNokta[], aralik: number) {
   let top = aralik / 2;
@@ -268,11 +292,13 @@ function zeminIc(c: CanvasRenderingContext2D, plan: OtogarPlani): void {
   // Bordür ve asfalt: otobüs yollarının birleşimi
   let yp = yolOnbellek.get(plan);
   if (!yp) { yp = yolYolu(z.asfalt); yolOnbellek.set(plan, yp); }
+  let ip = izOnbellek.get(plan);
+  if (!ip) { ip = yolYolu(z.iz); izOnbellek.set(plan, ip); }
   c.lineJoin = "round"; c.lineCap = "round";
-  c.strokeStyle = "#b8b4a8"; c.lineWidth = ASFALT_GEN + 4; c.stroke(yp);
+  c.strokeStyle = "#b8b4a8"; c.lineWidth = ASFALT_GEN + 4; c.stroke(yp); c.lineWidth = IZ_GEN + 4; c.stroke(ip);
   const onler = peronOnleri(plan);
   for (const o of onler) { cokgen(c, o); c.strokeStyle = "#b8b4a8"; c.lineWidth = 4; c.stroke(); }
-  c.strokeStyle = "#3b3e44"; c.lineWidth = ASFALT_GEN; c.stroke(yp);
+  c.strokeStyle = "#3b3e44"; c.lineWidth = ASFALT_GEN; c.stroke(yp); c.lineWidth = IZ_GEN; c.stroke(ip);
   c.fillStyle = "#3b3e44"; c.strokeStyle = "#3b3e44"; c.lineWidth = 1;
   for (const o of onler) { cokgen(c, o); c.fill(); c.stroke(); }
   // Yaya meydanı (taş döşeme) ve taksi yolu
