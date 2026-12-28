@@ -94,8 +94,9 @@ export function otogarTipi(c: City): OtogarTipi {
   const h = hash(c.id);
   if (b === "kucuk") return h % 3 === 0 ? "yay" : "duz";
   if (b === "orta") return (["duz", "yay", "u"] as const)[h % 3]!;
-  if (b === "buyuk") return (["u", "cift", "yay"] as const)[h % 3]!;
-  return h % 2 ? "halka" : "cift";
+  // Konya için yapılan yarım halka düzeni de büyük şehirlerde çıkar (hiçbir düzen tek şehre özel kalmaz)
+  if (b === "buyuk") return (["u", "cift", "yay", "yarimhalka"] as const)[h % 4]!;
+  return (["halka", "cift", "yarimhalka"] as const)[h % 3]!;
 }
 
 const n = (x: number, y: number): PlanNokta => ({ x, y });
@@ -487,6 +488,11 @@ export function otogarPlani(c: City, tip: OtogarTipi = otogarTipi(c)): OtogarPla
   const k = peronSayisi(c);
   const p = tip === "duz" ? duz(k) : tip === "cift" ? cift(k) : tip === "u" ? u(k) : tip === "halka" ? halka(k) : tip === "yarimhalka" ? yarimhalka(k) : yay(k);
   p.peronlar.forEach((x, i) => (x.no = i + 1));
+  // Tanınmış otogarlar kendi çatı rengiyle; diğerlerinde çatı rengi şehre göre (Konya'nın kırmızısı başka şehirde de çıkabilir)
+  if (!ONCELIK[c.id] && !ONCELIK[c.id.padStart(2, "0")]) {
+    const renk = [undefined, "#c8442f", "#2f6f9f", "#3f7d4e", "#9a6b43", "#64748b", "#b45309"][hash(c.id + "cati") % 7];
+    p.catiRenk = renk;
+  }
   return beklemeEkle(p);
 }
 
