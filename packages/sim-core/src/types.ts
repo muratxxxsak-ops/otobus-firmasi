@@ -3,7 +3,7 @@ import type { RngState } from "./rng.js";
 
 export type LedgerCategory =
   | "bilet" | "iade" | "otobus-alim" | "sube-acilis" | "yakit" | "personel" | "bakim" | "yol-ucreti" | "ikram" | "eklenti" | "acente" | "ceza" | "sigorta" | "tamir" | "odul" | "diger"
-  | "hisse" | "temettu" | "kredi" | "faiz" | "sube-satis" | "satin-alma" | "iflas" | "reklam" | "sadakat" | "sponsor";
+  | "hisse" | "temettu" | "kredi" | "faiz" | "sube-satis" | "satin-alma" | "iflas" | "reklam" | "sadakat" | "sponsor" | "kar-payi";
 
 export interface Ledger {
   acilis: number;

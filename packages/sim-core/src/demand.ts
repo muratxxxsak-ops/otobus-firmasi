@@ -9,6 +9,20 @@ export function gunlukHavuz(a: City, b: City, km: number): number {
   return (k * Math.pow(a.nufusBin, us) * Math.pow(b.nufusBin, us)) / Math.pow(Math.max(km, 30), mesafeUs);
 }
 
+/**
+ * Kalkış saatine göre talep. Kısa yolda gece yarısından sonra az yolcu olur; uzun yolda gece otobüsü sevilir.
+ * Profilin günlük ortalaması 1'dir: toplam talep değişmez, saatlere dağılır.
+ */
+const KISA = [0.35, 0.25, 0.2, 0.2, 0.3, 0.6, 1.0, 1.3, 1.35, 1.25, 1.15, 1.1, 1.1, 1.1, 1.15, 1.2, 1.3, 1.4, 1.35, 1.25, 1.1, 0.9, 0.7, 0.5];
+const UZUN = [1.0, 0.7, 0.5, 0.4, 0.4, 0.5, 0.7, 0.9, 1.0, 1.0, 1.0, 0.95, 0.9, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.25, 1.35, 1.4, 1.35, 1.2];
+const ortala = (d: number[]) => { const o = d.reduce((s, x) => s + x, 0) / d.length; return d.map((x) => x / o); };
+const KISA_N = ortala(KISA), UZUN_N = ortala(UZUN);
+export function saatCarpani(kalkisDk: number, km: number): number {
+  const s = Math.floor((((kalkisDk % 1440) + 1440) % 1440) / 60);
+  const u = Math.max(0, Math.min(1, (km - 250) / 350)); // 250 km altı kısa, 600 km üstü uzun yol
+  return KISA_N[s]! * (1 - u) + UZUN_N[s]! * u;
+}
+
 /** Takvim çarpanı (hafta sonu, bayram, yaz tatili, etkinlik). Çarpanlar birbiriyle çarpılır. */
 export function takvimCarpani(g: number, varis: City, etkinlikVar: boolean): number {
   const t = balance.talep.takvim;

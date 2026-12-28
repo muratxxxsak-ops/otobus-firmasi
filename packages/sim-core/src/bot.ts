@@ -1,6 +1,7 @@
 import { balance, busType, type BusTypeId } from "@otobus/data";
 import { gunlukHavuz } from "./demand.js";
 import { haberEkle } from "./ekonomi.js";
+import { post } from "./ledger.js";
 import { roadKm } from "./geo.js";
 import { chance, int, next } from "./rng.js";
 import type { Bus, Company, World } from "./types.js";
@@ -129,7 +130,14 @@ function botKarar(w: World, f: Company): void {
     }
   }
 
-  // 5) Boştaki otobüslere hat
+  // 5) Filosu dolan bot parayı kasada biriktirmez: gün başında fazlanın çoğunu ortaklarına kâr payı olarak dağıtır
+  // (yoksa rakiplerin kasası her gün yüz binlerce lira şişiyordu)
+  if (filo.length >= a.maxOtobus && w.dakika % 1440 < 30) {
+    const tavan = a.yedek * 8 + filo.length * 25_000;
+    if (f.kasa > tavan) post(f, w.dakika, "kar-payi", -(f.kasa - tavan) * 0.9, "Ortaklara kâr payı");
+  }
+
+  // 6) Boştaki otobüslere hat
   for (const b of otobusleri(w, f)) {
     if (!b.soforId || !bosta(w, b)) continue;
     hatAc(w, f, b);
@@ -167,25 +175,30 @@ function hatAc(w: World, f: Company, b: Bus): void {
     .slice(0, a.aday);
   if (adaylar.length === 0) return;
   let secilen = adaylar[0]!;
+  let kalkis = kalkisDk;
   if (chance(w.rng, a.isabet)) {
     let enIyi = -Infinity;
+    // Akıllı botlar kalkışı yolcunun çok olduğu saate (en çok 4 saat sonrasına) kaydırabilir; bekleme de maliyettir
+    const kaydirmalar = a.isabet >= 0.75 ? [0, 120, 240] : [0];
     for (const x of adaylar) {
       const d = [nereden.id, x.c.id];
-      const t = giseTahmini(w, { firmaId: f.id, otobusId: b.id, duraklar: d, kalkisDk, hiz: "normal" });
-      if (!t) continue;
       const sure = tahminiSureDk(segmentler(w, d), "normal");
       const y = balance.yakit[b.yakit];
       const gider = x.km * ((y.litrePer100Km / 100) * y.litreFiyat + balance.gider.bakimTlPerKm + balance.gider.yolUcretiTlPerKm);
-      // Saat başına kâr: gidiş + (dönüşü de benzer varsay)
-      const kar = (t.beklenen * t.fiyat - gider) / (sure + 30);
-      if (kar > enIyi) { enIyi = kar; secilen = x; }
+      for (const ek of kaydirmalar) {
+        const t = giseTahmini(w, { firmaId: f.id, otobusId: b.id, duraklar: d, kalkisDk: kalkisDk + ek, hiz: "normal" });
+        if (!t) continue;
+        // Saat başına kâr: gidiş + (dönüşü de benzer varsay)
+        const kar = (t.beklenen * t.fiyat - gider) / (sure + 30 + ek);
+        if (kar > enIyi) { enIyi = kar; secilen = x; kalkis = kalkisDk + ek; }
+      }
     }
   } else {
     secilen = adaylar[Math.floor(next(w.rng) * adaylar.length)]!;
   }
   const hiz = f.bot!.zorluk === "acemi" || (f.bot!.zorluk === "kolay" && chance(w.rng, 0.3)) ? "hizli" : "normal";
   cmd(w, {
-    tip: "hatAc", firmaId: f.id, otobusId: b.id, duraklar: [nereden.id, secilen.c.id], kalkisDk, hiz,
+    tip: "hatAc", firmaId: f.id, otobusId: b.id, duraklar: [nereden.id, secilen.c.id], kalkisDk: kalkis, hiz,
     ikram: b.hostesId ? (busType(b.tip).biletCarpani > 1.2 ? "sicak" : "su") : "yok", donusBeklemeDk: 60, tekrarBeklemeDk: 60,
   });
 }

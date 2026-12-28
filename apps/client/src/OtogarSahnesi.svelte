@@ -602,6 +602,46 @@
     c.restore();
   }
 
+  /** Kaldırım esnafı: simitçi tezgâhı, tepsiyle dolaşan çaycı, bavul arabası. Yerleri perondan bulunur, her açılışta aynıdır. */
+  function esnafCiz(c: CanvasRenderingContext2D, zaman: number) {
+    const pr = plan.peronlar;
+    if (pr.length < 2) return;
+    const arada = (p: PeronYeri, geri = 4) => { const tx = -p.n.y, ty = p.n.x; return { x: p.c.x + tx * 10.5 - p.n.x * geri, y: p.c.y + ty * 10.5 - p.n.y * geri, aci: Math.atan2(ty, tx) }; };
+    // Simitçi arabası: her 6 peronda bir, iki peronun arasında
+    for (let i = 1; i < pr.length; i += 6) {
+      const { x, y, aci } = arada(pr[i]!);
+      c.save(); c.translate(x, y); c.rotate(aci);
+      c.fillStyle = "rgba(0,0,0,.25)"; c.fillRect(-3.2, -1.6, 7, 4);
+      c.fillStyle = "#b91c1c"; c.fillRect(-3.5, -2, 7, 4);
+      c.fillStyle = "#fef3c7"; c.fillRect(-3, -1.5, 6, 3);
+      c.fillStyle = "#b45309"; for (const [a, b] of [[-1.8, -0.4], [0, -0.4], [1.8, -0.4], [-0.9, 0.7], [0.9, 0.7]]) { c.beginPath(); c.arc(a!, b!, 0.7, 0, Math.PI * 2); c.fill(); }
+      c.fillStyle = "#111827"; c.beginPath(); c.arc(-3.9, 1.9, 0.6, 0, Math.PI * 2); c.arc(3.9, 1.9, 0.6, 0, Math.PI * 2); c.fill();
+      c.restore();
+      // Simitçi arabanın arkasında durur
+      kisiCiz(c, { x: x - pr[i]!.n.x * 4, y: y - pr[i]!.n.y * 4, yol: [], hiz: 0, renk: "#f8fafc", bagaj: false, sonra: "bekle", aci: aci + Math.PI / 2, adim: 0 }, false);
+    }
+    // Çaycı: iki peron arasında gidip gelir, elinde tepsi
+    for (let i = 3; i + 3 < pr.length; i += 9) {
+      const a = arada(pr[i]!, 6), b = arada(pr[i + 3]!, 6);
+      const u = (Math.sin(zaman / 4000 + i) + 1) / 2;
+      const x = a.x + (b.x - a.x) * u, y = a.y + (b.y - a.y) * u;
+      const yon = Math.atan2(b.y - a.y, b.x - a.x) + (Math.cos(zaman / 4000 + i) < 0 ? Math.PI : 0);
+      kisiCiz(c, { x, y, yol: [], hiz: 0, renk: "#e5e7eb", bagaj: false, sonra: "bekle", aci: yon, adim: zaman / 160 }, true);
+      c.save(); c.translate(x, y); c.rotate(yon);
+      c.fillStyle = "#cbd5e1"; c.beginPath(); c.arc(1.6, 1.9, 1.3, 0, Math.PI * 2); c.fill();
+      c.fillStyle = "#991b1b"; c.beginPath(); c.arc(1.2, 1.6, 0.35, 0, Math.PI * 2); c.arc(2, 2.2, 0.35, 0, Math.PI * 2); c.fill();
+      c.restore();
+    }
+    // Bavul arabaları: bazı peronların kaldırımında, üstünde valizler
+    for (let i = 4; i < pr.length; i += 7) {
+      const { x, y, aci } = arada(pr[i]!, 2);
+      c.save(); c.translate(x, y); c.rotate(aci);
+      c.strokeStyle = "#94a3b8"; c.lineWidth = 0.4; c.strokeRect(-2.2, -1.3, 4.4, 2.6);
+      c.fillStyle = "#1e3a8a"; c.fillRect(-1.9, -1, 2, 2); c.fillStyle = "#7c2d12"; c.fillRect(0.3, -0.9, 1.6, 1.8);
+      c.restore();
+    }
+  }
+
   function agacCiz(c: CanvasRenderingContext2D, x: number, y: number, r: number) {
     c.fillStyle = "rgba(0,0,0,.25)"; c.beginPath(); c.arc(x + r * 0.35, y + r * 0.45, r, 0, Math.PI * 2); c.fill();
     c.fillStyle = "#2f5d34"; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
@@ -802,7 +842,16 @@
         c.strokeStyle = "rgba(0,0,0,.3)"; c.lineWidth = 3; c.beginPath(); c.moveTo(mx, my); c.lineTo(mx + r * 1.4, my + r * 1.8); c.stroke();
         c.fillStyle = "#e5e7eb"; c.beginPath(); c.arc(mx, my, 3, 0, Math.PI * 2); c.fill();
         c.fillStyle = "#64748b"; c.beginPath(); c.arc(mx, my, 1.4, 0, Math.PI * 2); c.fill();
-      } else if (su.tur === "taksi") arabaCiz(c, su.x, su.y, su.aci ?? 0, "#facc15", true);
+      } else if (su.tur === "taksi") {
+        // Taksi durağı: sırada bekleyen üç taksi
+        for (let i = 2; i >= 0; i--) {
+          const tx = su.x - Math.cos(su.aci ?? 0) * 16 * i, ty = su.y - Math.sin(su.aci ?? 0) * 16 * i;
+          // Arkadaki yer başka bir taksiye, binaya ya da yola denk geliyorsa sıra orada biter
+          if (i > 0 && plan.susler.some((x) => x !== su && x.tur === "taksi" && Math.hypot(x.x - tx, x.y - ty) < 30)) continue;
+          if (i > 0 && plan.binalar.some((b) => icinde({ x: tx, y: ty }, b))) continue;
+          arabaCiz(c, tx, ty, su.aci ?? 0, "#facc15", true);
+        }
+      }
       else if (su.tur === "otopark") {
         c.fillStyle = "#4b4e55"; c.fillRect(su.x - su.r, su.y - su.r * 0.55, su.r * 2, su.r * 1.1);
         c.strokeStyle = "rgba(255,255,255,.5)"; c.lineWidth = 0.6; c.beginPath();
@@ -831,6 +880,7 @@
       for (const k of g.bekleyen) kisiCiz(c, k, false);
       for (const k of g.hareketli) kisiCiz(c, k, true);
     }
+    esnafCiz(c, zaman);
     for (const k of yayalar) kisiCiz(c, k, true);
     // Otobüsler
     for (const g of gorseller.values()) {

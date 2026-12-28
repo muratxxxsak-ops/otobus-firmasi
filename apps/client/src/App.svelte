@@ -31,8 +31,12 @@
     return f && w ? `${f.ad}, ${w.otobusler.filter((b) => b.firmaId === f.id).length} otobüs` : "";
   })();
   let surum = $state(0); // her adımda artar; arayüz bu sayede yenilenir
-  let hiz = $state(1);
-  let sekme: "sefer" | "filo" | "personel" | "sube" | "seferler" | "kasa" | "borsa" | "gorev" | "menu" = $state("sefer");
+  // Sayfa yenilenince (iPhone arka planda sayfayı atınca) açık sekme, hız ve takip 30 dakika içindeyse geri gelir
+  type Sekme = "sefer" | "filo" | "personel" | "sube" | "seferler" | "kasa" | "borsa" | "gorev" | "menu";
+  const arayuz = (() => { try { const a = JSON.parse(localStorage.getItem("otobus-arayuz") ?? "null"); return a && Date.now() - a.zaman < 30 * 60_000 ? a as { sekme: Sekme; hiz: number; takip: string } : null; } catch { return null; } })();
+  let hiz = $state([0, 1, 2, 4, 8].includes(arayuz?.hiz ?? -1) ? arayuz!.hiz : 1);
+  // Menü ve Görevler geri açılmaz: yenileyince oyuna dönülür
+  let sekme: Sekme = $state(arayuz?.sekme && arayuz.sekme !== "menu" && arayuz.sekme !== "gorev" ? arayuz.sekme : "sefer");
   let acikOtobus = $state("");
   let altFilo: "liste" | "al" | "toplu" = $state("liste");
   let alAdet = $state(1);
@@ -69,7 +73,14 @@
   }
   // Aşama 11: otogar sahnesi, takip, şehir kartları, kimlik, sesler
   let otogarSehir = $state("");
-  let takipSefer = $state("");
+  let takipSefer = $state(arayuz?.takip ?? "");
+  $effect(() => {
+    const yaz = () => { try { localStorage.setItem("otobus-arayuz", JSON.stringify({ sekme, hiz, takip: takipSefer, zaman: Date.now() })); } catch { /* dolu */ } };
+    yaz();
+    const gizlen = () => { if (document.visibilityState === "hidden") yaz(); };
+    document.addEventListener("visibilitychange", gizlen); addEventListener("pagehide", yaz);
+    return () => { document.removeEventListener("visibilitychange", gizlen); removeEventListener("pagehide", yaz); };
+  });
   let ayarlar: Ayarlar = $state(ayarOku());
   let acikSehirKarti = $state("");
   let yeniKartMi = $state(false);
@@ -164,7 +175,7 @@
     bilet: "Bilet satışı", iade: "İadeler", "otobus-alim": "Otobüs alımı", "sube-acilis": "Şube açılışı", yakit: "Yakıt, aşınma, yol",
     personel: "Maaşlar", bakim: "Bakım", "yol-ucreti": "Yol ücreti", ikram: "İkram", eklenti: "Eklentiler", odul: "Ödüller", diger: "Diğer",
     acente: "Acente komisyonu", ceza: "Cezalar", sigorta: "Sigorta", tamir: "Tamir", hisse: "Hisse alım-satım", temettu: "Temettü", kredi: "Kredi",
-    faiz: "Kredi faizi", "sube-satis": "Şube satışı", "satin-alma": "Firma satın alma", iflas: "Banka satışı / iflas",
+    faiz: "Kredi faizi", "sube-satis": "Şube satışı", "satin-alma": "Firma satın alma", iflas: "Banka satışı / iflas", "kar-payi": "Ortaklara kâr payı",
   };
   const yildiz = (n: number) => "★".repeat(Math.round(n)) + "☆".repeat(5 - Math.round(n));
   let mesaj = $state("");
@@ -498,6 +509,26 @@
     return () => clearInterval(id);
   });
 
+  // Tek kişilik oyunda bekleme kısaltılır: kendi otobüslerinden biri varana ya da karar kartı çıkana kadar zaman hızla ilerler (en çok 1 oyun günü)
+  function sonrakiVarisaAtla() {
+    if (!world || oda) return;
+    const w = world;
+    const yoldakiler = new Set(w.seferler.filter((t) => t.firmaId === benimId && t.durum === "yolda").map((t) => t.id));
+    if (!yoldakiler.size) return;
+    const kartVardi = w.kartlar.filter((k) => k.firmaId === benimId).length;
+    let n = 0;
+    for (; n < 1440; n++) {
+      step(w);
+      if (w.kartlar.filter((k) => k.firmaId === benimId).length > kartVardi) break;
+      if (w.seferler.some((t) => yoldakiler.has(t.id) && t.durum !== "yolda")) break;
+    }
+    const varan = w.seferler.find((t) => yoldakiler.has(t.id) && t.durum !== "yolda");
+    mesaj = varan ? `⏭ ${sureYaz(n + 1)} ileri gidildi: ${rota(varan)} seferi vardı` : `⏭ ${sureYaz(n + 1)} ileri gidildi: karar bekleyen bir olay var`;
+    mesajTuru = "bilgi";
+    surum++;
+    tekKaydet(w);
+  }
+
   // Sefer önizlemesi
   const onizleme = $derived.by(() => {
     surum;
@@ -719,7 +750,7 @@
     <div class="firma"><strong>{#if ben?.kimlik}<Logo kimlik={ben.kimlik} harfler={firmaBasHarfleri(ben)} boy={22} />{/if} {ben?.ad}</strong><span><span class="puan" title="Firma puanı">★{bir((ben?.puan ?? 3))}</span> <span class="kasa">{tl(ben?.kasa ?? 0)}</span></span></div>
     <div class="zaman">{(surum, formatZaman(world.dakika).replace("Gün ", "G").replace(", ", " "))}</div>
     <div class="hizlar">
-      {#each [0, 1, 2, 4] as h}
+      {#each [0, 1, 2, 4, 8] as h}
         <button class:aktif={etkinHiz === h} class:istek={!!oda && benimHizim === h && etkinHiz !== h} onclick={() => hizSec(h)}>{h === 0 ? "❚❚" : `${h}x`}</button>
       {/each}
       <button aria-label="Görevler" class="gorev-rozet" class:parla={toplanacak > 0} class:aktif={sekme === "gorev"} onclick={() => (sekme = sekme === "gorev" ? "sefer" : "gorev")}>🎯{toplanacak ? ` ${toplanacak}` : ""}</button>
@@ -949,6 +980,9 @@
           {#if acikSefer === t.id}{@render seferKarti(t)}{/if}
         </div>
       {/snippet}
+      {#if !oda && seferlerim.some((t) => t.durum === "yolda")}
+        <button class="atla" onclick={sonrakiVarisaAtla}>⏭ Sonraki varışa atla</button>
+      {/if}
       {@render alt([["aktif", `Açık seferler (${seferGruplari.length} otobüs)`], ["gecmis", "Biten seferler"]], altSeferler, (v) => (altSeferler = v))}
       {#if altSeferler === "aktif"}
         <div class="filtre" role="group" aria-label="Sefer süzgeci">
@@ -1437,7 +1471,9 @@
   .kasa { color: #fbbf24; font-weight: 600; white-space: nowrap; }
   .zaman { font-variant-numeric: tabular-nums; font-size: 14px; }
   .hizlar { display: flex; gap: 4px; }
-  .hizlar button { padding: 0 4px; min-width: 38px; }
+  .hizlar { gap: 3px; }
+  .hizlar button { padding: 0 3px; min-width: 33px; }
+  .atla { width: 100%; margin: 4px 0; }
   .firma { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; flex: 1 0 100%; }
   .firma > span { white-space: nowrap; flex-shrink: 0; }
   .firma strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

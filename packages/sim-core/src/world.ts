@@ -2,7 +2,7 @@ import { balance, busType, eklenti, loadAllCities, type BusTypeId, type City, ty
 import { pazarlamaFaydasi, reklamGunBasi, reklamKomutu, REKLAM_KOMUTLARI, sadakatMaliyeti, type ReklamKomutu } from "./reklam.js";
 import { kimlikHatasi, varsayilanKimlik, type FirmaKimligi } from "./kimlik.js";
 import { bayram, gun, haftaSonuMu } from "./calendar.js";
-import { gunlukHavuz, paylar, satisOrani, takvimCarpani, type Offer } from "./demand.js";
+import { gunlukHavuz, paylar, saatCarpani, satisOrani, takvimCarpani, type Offer } from "./demand.js";
 import { roadKm } from "./geo.js";
 import { post } from "./ledger.js";
 import { biletFiyati, tabanFiyat } from "./pricing.js";
@@ -846,7 +846,8 @@ export function beklenenSatis(w: World, t: Trip, i: number, j: number): number {
   const a = sehir(w, t.duraklar[i]!);
   const bSehir = sehir(w, t.duraklar[j]!);
   const g = gun(t.kalkisDk);
-  let havuz = gunlukHavuz(a, bSehir, roadKm(a, bSehir)) * takvimCarpani(g, bSehir, etkinlikVar(w, bSehir.id, g));
+  const km = roadKm(a, bSehir);
+  let havuz = gunlukHavuz(a, bSehir, km) * takvimCarpani(g, bSehir, etkinlikVar(w, bSehir.id, g)) * saatCarpani(t.kalkisDk, km);
   havuz /= GUNLUK_DILIM;
   const f = firma(w, t.firmaId)!;
   havuz *= satisKanaliCarpani(f, a.id);
