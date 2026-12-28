@@ -796,9 +796,17 @@ export class Otogar3D {
     }
     g.add(govdeG);
     if (o.tip === "cift-katli") {
-      // Çift katlı: gövde yükselir, alt katın pencere bandı eklenir (üst kat kalıbın camları)
-      govdeG.scale.y = 1.45;
-      const bant = new THREE.Mesh(new THREE.BoxGeometry(BOY - 12, 3.2, EN + 0.3), this.ortak.cam); bant.position.set(-3, 9.2, 0); g.add(bant);
+      // Çift katlı: alt kat kalıbın kendisi; üstüne ayrı ikinci kat oturur (firma rengi gövde, boydan boya pencere,
+      // önde panoramik üst cam, tavanda klima). Gövde uzatılmaz.
+      const H2 = 8.2, y0 = YUK - 0.6;
+      const ekle2 = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z = 0) => { const k = new THREE.Mesh(geo, m); k.position.set(x, y, z); k.castShadow = true; govdeG.add(k); };
+      ekle2(new THREE.BoxGeometry(BOY - 1.2, H2, EN - 0.1), this.renk(o.renk), -0.3, y0 + H2 / 2);
+      ekle2(new THREE.BoxGeometry(BOY - 7, 3.6, EN + 0.12), this.ortak.cam, -1.8, y0 + H2 * 0.55);
+      for (let x = -BOY / 2 + 5, i = 0; x < BOY / 2 - 6; x += 6.2, i++) ekle2(new THREE.BoxGeometry(0.6, 3.7, EN + 0.2), this.renk(o.renk), x, y0 + H2 * 0.55);
+      ekle2(new THREE.BoxGeometry(0.35, 4.6, EN - 1.6), this.ortak.cam, BOY / 2 - 0.5, y0 + H2 * 0.52);
+      ekle2(new THREE.BoxGeometry(0.35, 2.6, EN - 3), this.ortak.cam, -BOY / 2 + 0.3, y0 + H2 * 0.55);
+      ekle2(new THREE.BoxGeometry(BOY - 2.4, 0.6, EN - 0.8), this.ortak.gri, -0.3, y0 + H2 + 0.3);
+      ekle2(new THREE.BoxGeometry(BOY * 0.22, 1.1, EN - 4.5), this.ortak.gri, -4, y0 + H2 + 1.1);
     } else if (o.tip === "2+1" || o.tip === "1+1") {
       // Lüks: yan boyunca altın şerit
       const s = new THREE.Mesh(new THREE.BoxGeometry(BOY - 4, 0.7, EN + 0.32), this.ortak.altin);
