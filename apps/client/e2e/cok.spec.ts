@@ -36,7 +36,7 @@ test("iki telefon aynı odada oynar; kurucu çıkınca diğeri devralır", async
   await kardes.getByRole("button", { name: "Filo" }).click();
   await kardes.getByRole("button", { name: "Satın al" }).click();
   await expect(kardes.getByRole("tab", { name: "Otobüslerim (1)" })).toBeVisible({ timeout: 10000 });
-  await expect(kardes.locator(".plaka").first()).toHaveText("42 KT 101");
+  await expect(kardes.locator(".plaka").first()).toHaveText(/^42 KT 1\d\d$/); // rastgele bir bot da KT harfli olabilir, numara kayar
   await abi.getByRole("button", { name: "Kasa" }).click();
   await expect(abi.getByText("Kardeş Turizm").first()).toBeVisible();
   // Kardeş abinin dünyasına göre aynı zamanı görür (en fazla birkaç dakika geride)
