@@ -12,7 +12,7 @@ import { bayrakCiz, kaldirimAcikliklari, zeminBilgisi, zeminCiz } from "./zemin"
 
 const BX = 10, BY = 7;
 
-export interface Otobus3D { id: string; x: number; y: number; aci: number; renk: string; serit: string; harf: string; benim: boolean; fren: boolean; geri: boolean; bagaj: boolean }
+export interface Otobus3D { id: string; x: number; y: number; aci: number; renk: string; serit: string; harf: string; benim: boolean; fren: boolean; geri: boolean; bagaj: boolean; /** 2+2, 2+1, 1+1, cift-katli */ tip?: string }
 export interface Kisi3D { x: number; y: number; aci: number; renk: string; yuruyor: boolean; adim: number }
 export interface Araba3D { x: number; y: number; aci: number; renk: string }
 /** Peron LED tabelası: kalkacak otobüsün istikameti ve saati. */
@@ -288,6 +288,7 @@ export class Otogar3D {
   private arabaM: THREE.InstancedMesh;
   // PBR malzemeler: kaporta parlak, lastik mat, camlar ve metaller ortam haritasını yansıtır
   private ortak = {
+    altin: new THREE.MeshStandardMaterial({ color: 0xd4a017, metalness: 0.9, roughness: 0.3 }),
     jant: new THREE.CylinderGeometry(1.25, 1.25, 1.75, 14).rotateX(Math.PI / 2),
     jantM: new THREE.MeshStandardMaterial({ map: jantDokusu(), metalness: 0.9, roughness: 0.3 }),
     metal: new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.9, roughness: 0.28 }),
@@ -794,6 +795,15 @@ export class Otogar3D {
       (y === "teker" ? g : govdeG).add(m);
     }
     g.add(govdeG);
+    if (o.tip === "cift-katli") {
+      // Çift katlı: gövde yükselir, alt katın pencere bandı eklenir (üst kat kalıbın camları)
+      govdeG.scale.y = 1.45;
+      const bant = new THREE.Mesh(new THREE.BoxGeometry(BOY - 12, 3.2, EN + 0.3), this.ortak.cam); bant.position.set(-3, 9.2, 0); g.add(bant);
+    } else if (o.tip === "2+1" || o.tip === "1+1") {
+      // Lüks: yan boyunca altın şerit
+      const s = new THREE.Mesh(new THREE.BoxGeometry(BOY - 4, 0.7, EN + 0.32), this.ortak.altin);
+      s.position.set(0, YUK - 6.6, 0); govdeG.add(s);
+    }
     // Jantlar ayrı ayrı döner
     const jantlar: THREE.Mesh[] = [];
     if (!glbKalip) for (const [x, z] of TEKER_YERLERI) { const j = new THREE.Mesh(this.ortak.jant, this.ortak.jantM); j.position.set(x, 2.1, z); g.add(j); jantlar.push(j); }
