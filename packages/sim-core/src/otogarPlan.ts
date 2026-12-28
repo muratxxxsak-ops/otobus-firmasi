@@ -449,9 +449,23 @@ function beklemeEkle(p: HamPlan): OtogarPlani {
   // Servis yolları: alanın altından yola kadar; avlunun kenarına değecek genişlikte
   const yolUst = p.yol.y - p.yol.genislik / 2;
   p.avlular.unshift(dikdortgen(4, altY, M + 22, yolUst), dikdortgen(p.W - M - 22, altY, p.W - 4, yolUst));
-  const giseler = giseBul(p);
   const sinir = yolUst - 16;
-  const plan: OtogarPlani = { ...p, bekleme: { alan, yerler, ustY, altY, solX, sagX }, giseler };
+  const plan: OtogarPlani = { ...p, bekleme: { alan, yerler, ustY, altY, solX, sagX }, giseler: [] };
+  // Giriş ve çıkış gişesi yan yana (Konya'daki gibi): şeridin sonu sağ servis yoluna bağlanabiliyorsa otobüs
+  // sağdan bekleme alanının alt koridoruna çıkar, batıya gidip sol servis yolundan girişin hemen yanındaki çıkış gişesine iner.
+  // Sağ servis yolu hep yukarı, sol servis yolu hep aşağı akar: bekleme alanı yollarıyla yön çakışmaz.
+  if (!p.servis) {
+    for (const r of p.rotalar) {
+      const bag = serviseBaglanti(plan, r, false);
+      if (!bag || bag.x !== sagX || r.giris[r.giris.length - 1]!.x > p.W / 2) continue;
+      r.serit = r.serit.slice(0, bag.j + 1);
+      const sj = r.serit[bag.j]!, bati = p.yol.y - 8;
+      if (!p.avlular.some((a) => a[2]!.y === altY + 52)) p.avlular.push(dikdortgen(4, altY, p.W - 4, altY + 52));
+      r.cikis = [n(sagX, sj.y), n(sagX, altY + 34), n(solX, altY + 34), n(solX, bati), n(-70, bati)];
+    }
+  }
+  const giseler = giseBul(plan);
+  plan.giseler = giseler;
   // Servis yolu şeride içeriden bağlanamıyorsa (U, halka) bekleme alanına yoldan gidilir: o zaman servis yolunun
   // yola açıldığı yerde de gişe olur. İçeriden bağlanıyorsa fazladan gişe konmaz (giriş ve çıkış tek yerde kalır).
   if (!p.servis && p.rotalar.some((r) => !serviseBaglanti(plan, r, true) || !serviseBaglanti(plan, r, false))) {
