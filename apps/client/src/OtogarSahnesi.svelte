@@ -774,8 +774,11 @@
       c.strokeStyle = "rgba(255,255,255,.75)"; c.lineWidth = 0.9; c.beginPath();
       for (const sg of [-1, 1]) { c.moveTo(p.c.x + tx * yarim * sg, p.c.y + ty * yarim * sg); c.lineTo(p.c.x + tx * yarim * sg + p.n.x * u, p.c.y + ty * yarim * sg + p.n.y * u); }
       c.stroke();
-      c.fillStyle = "rgba(250,204,21,.85)"; c.font = "700 7px system-ui"; c.textAlign = "center"; c.textBaseline = "middle";
-      c.fillText(String(p.no), p.c.x + p.n.x * (u + 6), p.c.y + p.n.y * (u + 6));
+      // Peron numarası: koyu yuvarlak üstünde sarı (küçük ekranda da okunsun)
+      const nx = p.c.x + p.n.x * (u + 7), ny = p.c.y + p.n.y * (u + 7);
+      c.fillStyle = "rgba(15,23,42,.75)"; c.beginPath(); c.arc(nx, ny, 5.6, 0, Math.PI * 2); c.fill();
+      c.fillStyle = "#facc15"; c.font = "800 8px system-ui"; c.textAlign = "center"; c.textBaseline = "middle";
+      c.fillText(String(p.no), nx, ny + 0.4);
     }
     // Süsler: havuz, cami, taksi
     for (const su of plan.susler) {
@@ -888,7 +891,50 @@
     for (const k of plan.kaldirimlar) { cokgen(c, k); c.fillStyle = "rgba(241,245,249,.28)"; c.fill(); }
     // Ağaçlar en üstte
     for (const su of plan.susler) if (su.tur === "agac") agacCiz(c, su.x, su.y, su.r);
+    // Gece: sahne kararır, peron ve kaldırım lambaları yanar, otobüs farları yanar (3D'deki gün eğrisiyle aynı)
+    const saat = ((saat2dZorla ?? world.dakika % 1440) / 60) % 24;
+    const gun = Math.max(0, Math.min(1, (Math.sin(((saat - 6) / 12) * Math.PI) + 0.25) / 0.6));
+    if (gun < 0.98) {
+      const gece = 1 - gun;
+      c.fillStyle = `rgba(8,14,40,${0.55 * gece})`; c.fillRect(-300, -300, plan.W + 600, plan.H + 600);
+      c.save(); c.globalCompositeOperation = "lighter";
+      const lamba = (x: number, y: number, r: number, a: number) => {
+        const g = c.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, `rgba(255,214,140,${a * gece})`); g.addColorStop(1, "rgba(255,214,140,0)");
+        c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2);
+      };
+      for (const p of plan.peronlar) lamba(p.c.x + p.n.x * 6, p.c.y + p.n.y * 6, 26, 0.32);
+      for (const gs of plan.giseler) lamba(gs.x, gs.y, 30, 0.35);
+      for (const g of gorseller.values()) {
+        if (g.faz === "park" || !g.yol) continue;
+        const { x, y, aci } = yolNoktasi(g.yol, g.m);
+        const yon = g.faz === "geri" ? aci + Math.PI : aci;
+        const fx = x + Math.cos(yon) * (OTOBUS_BOY / 2 + 10), fy = y + Math.sin(yon) * (OTOBUS_BOY / 2 + 10);
+        const fg = c.createRadialGradient(fx, fy, 0, fx, fy, 16);
+        fg.addColorStop(0, `rgba(255,250,220,${0.4 * gece})`); fg.addColorStop(1, "rgba(255,250,220,0)");
+        c.fillStyle = fg; c.fillRect(fx - 16, fy - 16, 32, 32);
+      }
+      c.restore();
+    }
+    // Peron LED tabelaları: kalkacak otobüsün istikameti ve saati, kaldırımda yanıp sönmeden kayar gibi
+    c.textAlign = "center"; c.textBaseline = "middle";
+    for (const g of gorseller.values()) {
+      if (g.faz !== "park" || g.o.hal !== "kalkacak") continue;
+      const p = g.pr;
+      const lx = p.c.x - p.n.x * 4.5, ly = p.c.y - p.n.y * 4.5;
+      const ad = (world.sehirler[g.o.nereye]?.ad ?? "").toLocaleUpperCase("tr");
+      // Tabela hep yatay durur (yan duvardaki peronlarda da okunsun); kaldırımın biraz dışına taşar
+      c.save(); c.translate(lx - p.n.x * (Math.abs(p.n.x) > 0.6 ? 8 : 0), ly);
+      c.fillStyle = "#0b0f19"; c.fillRect(-12, -3.6, 24, 7.2);
+      c.strokeStyle = "#475569"; c.lineWidth = 0.5; c.strokeRect(-12, -3.6, 24, 7.2);
+      c.fillStyle = g.o.dk <= 5 ? (Math.floor(zaman / 500) % 2 ? "#f87171" : "#fbbf24") : "#fbbf24";
+      c.font = "700 3.4px ui-monospace, monospace";
+      c.fillText(ad.length > 9 ? ad.slice(0, 9) : ad, 0, -1.2);
+      c.fillText(g.o.dk <= 5 ? "SON ÇAĞRI" : saatMetni(g.o.saat), 0, 2.1);
+      c.restore();
+    }
   }
+  let saat2dZorla: number | null = null;
 
   $effect(() => {
     let id = 0, son = 0;
@@ -902,7 +948,7 @@
     id = requestAnimationFrame(dongu);
     const durdur = ortamSesi();
     const korna = setInterval(() => { if (Math.random() < 0.15 && !anonsSuruyor()) ses.korna(); }, 12000);
-    (window as unknown as { __otogar: unknown }).__otogar = { detay: () => [...gorseller.values()].filter((g) => g.faz !== "park").map((g) => ({ p: g.pr.no, faz: g.faz, m: Math.round(g.m), boy: Math.round(g.yol?.boy ?? 0), v: Math.round(g.v), sira: g.sira, bek: Math.round(g.bekleme), gitti: g.gitti, h: g.hareketli.length, ...durus(g) })), ictice: () => { const h = [...gorseller.values()]; const out: string[] = []; for (let i = 0; i < h.length; i++) for (let j = i + 1; j < h.length; j++) if (gorunur(durus(h[i]!)) && gorunur(durus(h[j]!)) && carpisir(durus(h[i]!), durus(h[j]!))) out.push(`${h[i]!.faz}${h[i]!.pr.no}(m${Math.round(h[i]!.m)},b${Math.round(h[i]!.bekleme)},s${h[i]!.sira},x${Math.round(durus(h[i]!).x)},y${Math.round(durus(h[i]!).y)})-${h[j]!.faz}${h[j]!.pr.no}(m${Math.round(h[j]!.m)},b${Math.round(h[j]!.bekleme)},s${h[j]!.sira},x${Math.round(durus(h[j]!).x)},y${Math.round(durus(h[j]!).y)})`); return out; }, saat3d: (dk: number | null) => { if (r3d) r3d.saatZorla = dk; }, kamera3d: (x: number, y: number, uzak: number, yon: number, egim: number) => { if (r3d) { r3d.sigdi = true; r3d.hedef.set(x, 0, y); r3d.uzak = uzak; r3d.yon = yon; r3d.egim = egim; } }, fazlar: () => [...gorulenFazlar], zum: () => zum, plan: () => plan, bekleyen: () => bekleyenler.map((b) => b.firmaId), gorseller: () => [...gorseller.values()].map((g) => ({ seferId: g.o.seferId, faz: g.faz, bekleyen: g.bekleyen.length, hareketli: g.hareketli.length, binen: g.binen, inen: g.inen })) };
+    (window as unknown as { __otogar: unknown }).__otogar = { detay: () => [...gorseller.values()].filter((g) => g.faz !== "park").map((g) => ({ p: g.pr.no, faz: g.faz, m: Math.round(g.m), boy: Math.round(g.yol?.boy ?? 0), v: Math.round(g.v), sira: g.sira, bek: Math.round(g.bekleme), gitti: g.gitti, h: g.hareketli.length, ...durus(g) })), ictice: () => { const h = [...gorseller.values()]; const out: string[] = []; for (let i = 0; i < h.length; i++) for (let j = i + 1; j < h.length; j++) if (gorunur(durus(h[i]!)) && gorunur(durus(h[j]!)) && carpisir(durus(h[i]!), durus(h[j]!))) out.push(`${h[i]!.faz}${h[i]!.pr.no}(m${Math.round(h[i]!.m)},b${Math.round(h[i]!.bekleme)},s${h[i]!.sira},x${Math.round(durus(h[i]!).x)},y${Math.round(durus(h[i]!).y)})-${h[j]!.faz}${h[j]!.pr.no}(m${Math.round(h[j]!.m)},b${Math.round(h[j]!.bekleme)},s${h[j]!.sira},x${Math.round(durus(h[j]!).x)},y${Math.round(durus(h[j]!).y)})`); return out; }, saat3d: (dk: number | null) => { if (r3d) r3d.saatZorla = dk; }, saat2d: (dk: number | null) => { saat2dZorla = dk; }, kamera3d: (x: number, y: number, uzak: number, yon: number, egim: number) => { if (r3d) { r3d.sigdi = true; r3d.hedef.set(x, 0, y); r3d.uzak = uzak; r3d.yon = yon; r3d.egim = egim; } }, fazlar: () => [...gorulenFazlar], zum: () => zum, plan: () => plan, bekleyen: () => bekleyenler.map((b) => b.firmaId), gorseller: () => [...gorseller.values()].map((g) => ({ seferId: g.o.seferId, faz: g.faz, hal: g.o.hal, bekleyen: g.bekleyen.length, hareketli: g.hareketli.length, binen: g.binen, inen: g.inen })) };
     return () => { cancelAnimationFrame(id); durdur(); clearInterval(korna); speechSynthesis?.cancel?.(); };
   });
 </script>
