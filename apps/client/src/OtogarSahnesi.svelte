@@ -85,7 +85,8 @@
   /** Test için: sahne açıldığından beri görülen otobüs fazları (kısa süren fazlar da kaçmasın). */
   const gorulenFazlar = new Set<Faz>();
   const anonsYapildi = new Set<string>();
-  let anonsKuyrugu: Parca[][] = [];
+  /** Sıradaki anonslar: otobüs çoktan gittiyse ya da anons bayatladıysa okunmaz (hızlı oyunda da harekete yetişsin). */
+  let anonsKuyrugu: { p: Parca[]; id: string; zaman: number }[] = [];
   let sonAnons = 0;
   let ilkDurum = true;
 
@@ -178,7 +179,7 @@
         const sefer = world.seferler.find((x) => x.id === o.seferId);
         const nereden = sefer ? world.sehirler[sefer.duraklar[0]!]?.ad : undefined;
         if (fg && nereden) {
-          const metin = ANONS.yanasti(fg.ad, nereden, o.peron);
+          const metin = { p: ANONS.yanasti(fg.ad, nereden, o.peron), id: o.seferId, zaman: Date.now() };
           if (o.firmaId === firmaId) anonsKuyrugu.unshift(metin); else anonsKuyrugu.push(metin);
           anonsKuyrugu = anonsKuyrugu.slice(0, 3);
         }
@@ -191,12 +192,12 @@
       const benim = o.firmaId === firmaId;
       if (o.dk <= 10 && !anonsYapildi.has(o.seferId)) {
         anonsYapildi.add(o.seferId);
-        const metin = ANONS.kalkis(f.ad, o.saat, nereye, o.peron);
+        const metin = { p: ANONS.kalkis(f.ad, o.saat, nereye, o.peron), id: o.seferId, zaman: Date.now() };
         if (benim) anonsKuyrugu.unshift(metin); else anonsKuyrugu.push(metin);
         anonsKuyrugu = anonsKuyrugu.slice(0, 3);
       } else if (benim && o.dk <= 2 && !anonsYapildi.has(o.seferId + ":son")) {
         anonsYapildi.add(o.seferId + ":son");
-        anonsKuyrugu.unshift(ANONS.sonCagri(f.ad, nereye, o.peron));
+        anonsKuyrugu.unshift({ p: ANONS.sonCagri(f.ad, nereye, o.peron), id: o.seferId, zaman: Date.now() });
         anonsKuyrugu = anonsKuyrugu.slice(0, 3);
       }
     }
@@ -208,9 +209,11 @@
     }
     yerleriGuncelle();
     lotSayiGuncelle();
-    if (anonsKuyrugu.length && Date.now() - sonAnons > 14000 && !anonsSuruyor()) {
+    // Otobüsü perondan ayrılmış ya da 25 saniyeden eski anons atlanır; anonslar arası kısa nefes payı
+    anonsKuyrugu = anonsKuyrugu.filter((a) => { const g = gorseller.get(a.id); return Date.now() - a.zaman < 25000 && !!g && !g.gitti && (g.faz === "park" || g.faz === "geliyor"); });
+    if (anonsKuyrugu.length && Date.now() - sonAnons > 2500 && !anonsSuruyor()) {
       sonAnons = Date.now();
-      anons(anonsKuyrugu.shift()!);
+      anons(anonsKuyrugu.shift()!.p);
     }
   });
 
@@ -295,12 +298,16 @@
     return (b.x - a.x) * Math.cos(a.aci) + (b.y - a.y) * Math.sin(a.aci) > 0;
   }
   function onuKapali(g: Gorsel, hepsi: Gorsel[]): boolean {
-    if (g.zorla) return false;
-    if (g.bekleme > 10) { g.zorla = true; return false; }
+    // Kilit çözümü: uzun bekleyen otobüs yalnız kendisini bekleyen (duran ve yolu bu otobüse çıkan) otobüsü yok sayar;
+    // hareket eden ya da başka sebeple duran otobüsün içinden asla geçmez (eskiden her şeyi yok sayıp iç içe giriyordu)
+    if (g.bekleme > 10) g.zorla = true;
     const ileri = durus(g, 10 + g.v * 0.5);
     const simdi = durus(g);
+    const yakinda = [simdi, durus(g, 30), durus(g, 60)];
+    const beniBekliyor = (x: Gorsel) => !!g.zorla && x.faz !== "park" && x.v < 1 && !!x.yol &&
+      [10, 30, 60, 90].some((d) => { const q = durus(x, d); return yakinda.some((p) => carpisir(q, p)); });
     // Perondan geri çıkmaya başlamadan bütün manevra yolu boş olmalı (yoldan geçen otobüs önce geçer)
-    if (g.faz === "geri" && g.m < 1 && g.yol) {
+    if (g.faz === "geri" && g.m < 1 && g.yol && !g.zorla) {
       // Yakında başka biri manevra yapıyor ya da yeni çıkıyorsa sıra beklenir (aynı anda tek manevra)
       for (const x of hepsi) {
         if (x === g || !x.yol) continue;
@@ -322,7 +329,7 @@
       }
     }
     for (const x of hepsi) {
-      if (x === g) continue;
+      if (x === g || beniBekliyor(x)) continue;
       // Peronda duran otobüsler yolu kapatmaz (köşelerde şeride az taşsalar da); sadece gidilecek peron doluysa beklenir
       if (x.faz === "park" && !(g.faz === "geliyor" && x.pr.no === g.pr.no)) continue;
       const xs = durus(x);
@@ -1068,7 +1075,7 @@
     const gun = Math.max(0, Math.min(1, (Math.sin(((saat - 6) / 12) * Math.PI) + 0.25) / 0.6));
     if (gun < 0.98) {
       const gece = 1 - gun;
-      c.fillStyle = `rgba(8,14,40,${0.55 * gece})`; c.fillRect(-300, -300, plan.W + 600, plan.H + 600);
+      c.fillStyle = `rgba(8,14,40,${0.42 * gece})`; c.fillRect(-300, -300, plan.W + 600, plan.H + 600);
       c.save(); c.globalCompositeOperation = "lighter";
       const lamba = (x: number, y: number, r: number, a: number) => {
         const g = c.createRadialGradient(x, y, 0, x, y, r);
@@ -1088,6 +1095,13 @@
         // Dikdörtgen meydanda köşelerden içeride, eğri meydanda kenar boyunca
         if (m.length <= 6) { const xs = m.map((q) => q.x), ys = m.map((q) => q.y), x0 = Math.min(...xs) + 8, x1 = Math.max(...xs) - 8, y0 = Math.min(...ys) + 6, y1 = Math.max(...ys) - 6; for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) lamba(x!, y!, 20, 0.3); }
         else for (const q of m.filter((_, i) => i % 6 === 0)) lamba(q.x, q.y, 24, 0.3);
+      }
+      // Otobüslerin iç ışığı: gece de rengi ve yeri seçilsin
+      for (const g of gorseller.values()) {
+        const d = durus(g);
+        c.save(); c.translate(d.x, d.y); c.rotate(d.aci);
+        c.fillStyle = `rgba(255,240,210,${0.22 * gece})`; c.fillRect(-OTOBUS_BOY / 2, -OTOBUS_EN / 2, OTOBUS_BOY, OTOBUS_EN);
+        c.restore();
       }
       for (const g of gorseller.values()) {
         if (g.faz === "park" || !g.yol) continue;

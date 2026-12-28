@@ -43,6 +43,11 @@ describe("otogar zemini", () => {
             for (const [a, b] of [[0.5, 0.5], [0.5, -0.5], [-0.5, 0.5], [-0.5, -0.5], [0, 0.5], [0, -0.5]] as const) {
               const q = { x: n.x + dx * OTOBUS_BOY * a - dy * OTOBUS_EN * b, y: n.y + dy * OTOBUS_BOY * a + dx * OTOBUS_EN * b };
               for (const t of kom<(typeof z.agaclar)[number]>(ag, q)) expect(Math.hypot(t.x - q.x, t.y - q.y) > t.r * 0.8, `${tip} ${k} peron ${pr.no}: otobüs ağaca değiyor (${q.x.toFixed(0)},${q.y.toFixed(0)})`).toBe(true);
+              for (const su of p.susler) {
+                // Caminin yeşil adası (kare, yarı kenar 1.6r), havuz ve kubbe (daire)
+                const ic = su.tur === "cami" ? Math.abs(q.x - su.x) < su.r * 1.6 && Math.abs(q.y - su.y) < su.r * 1.6 : (su.tur === "havuz" || su.tur === "kubbe") && Math.hypot(q.x - su.x, q.y - su.y) < su.r;
+                expect(ic, `${tip} ${k} peron ${pr.no}: otobüs ${su.tur} adasına giriyor (${q.x.toFixed(0)},${q.y.toFixed(0)})`).toBe(false);
+              }
               expect(asfalttaMi(q), `${tip} ${k} peron ${pr.no}: gövde çimene taşıyor (${q.x.toFixed(0)},${q.y.toFixed(0)})`).toBe(true);
             }
           }

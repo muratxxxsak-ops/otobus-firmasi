@@ -510,7 +510,31 @@ export function otogarPlani(c: City, tip: OtogarTipi = otogarTipi(c)): OtogarPla
     const renk = [undefined, "#c8442f", "#2f6f9f", "#3f7d4e", "#9a6b43", "#64748b", "#b45309"][hash(c.id + "cati") % 7];
     p.catiRenk = renk;
   }
-  return beklemeEkle(p);
+  return susSigdir(beklemeEkle(p));
+}
+
+/** Cami adası, havuz ve kubbe otobüs gövdesinin geçtiği yere taşmasın: gerekirse küçültülür. */
+function susSigdir(plan: OtogarPlani): OtogarPlani {
+  const adalar = plan.susler.filter((s) => s.tur === "cami" || s.tur === "havuz" || s.tur === "kubbe");
+  if (!adalar.length) return plan;
+  const yollar: Yol[] = [];
+  const orta = Math.floor(plan.bekleme.yerler.length / 2);
+  for (const p of plan.peronlar) yollar.push(gelisYolu(plan, p), geriManevra(plan, p), cikisYolu(plan, p), beklemedenGelisYolu(plan, orta, p), beklemeyeGidisYolu(plan, p, orta));
+  const a = OTOBUS_BOY / 2, b = OTOBUS_EN / 2;
+  for (const su of adalar) {
+    const kare = su.tur === "cami", kat = kare ? 1.6 : 1;
+    let en = Infinity;
+    for (const y of yollar) for (let m = 0; m <= y.boy; m += 6) {
+      const q = yolNoktasi(y, m), c = Math.cos(q.aci), s = Math.sin(q.aci);
+      for (const [u, v] of [[a, b], [a, -b], [-a, b], [-a, -b], [a, 0], [-a, 0], [0, b], [0, -b]] as const) {
+        const x = q.x + c * u - s * v, yy = q.y + s * u + c * v;
+        const d = kare ? Math.max(Math.abs(x - su.x), Math.abs(yy - su.y)) : Math.hypot(x - su.x, yy - su.y);
+        if (d < en) en = d;
+      }
+    }
+    su.r = Math.max(6, Math.min(su.r, (en - 5) / kat));
+  }
+  return plan;
 }
 
 // ---------------------------------------------------------------- yollar
