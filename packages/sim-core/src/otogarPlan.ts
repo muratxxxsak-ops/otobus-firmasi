@@ -230,9 +230,10 @@ function u(k: number): HamPlan {
     kaldirimlar: [[n(kanat, kanat), n(W - kanat, kanat), n(W - kanat, kanatAlt), n(W - ic, kanatAlt), n(W - ic, ic), n(ic, ic), n(ic, kanatAlt), n(kanat, kanatAlt)]],
     avlular: [[n(ic, ic), n(W - ic, ic), n(W - ic, kanatAlt), n(W - 4, kanatAlt + 8), n(W - 4, yol.y - YOL_GEN / 2), n(4, yol.y - YOL_GEN / 2), n(4, kanatAlt + 8), n(ic, kanatAlt)]],
     rotalar: [{
-      giris: [n(-70, alt), n(gir, alt)],
+      // Giriş ve çıkış gişesi ortada yan yana: giriş batıdaki kanada, çıkış doğudaki kanattan ortaya döner (yollar kesişmez)
+      giris: [n(-70, alt), n(W / 2 - 14, alt), n(W / 2 - 14, kanatAlt + 32), n(gir, kanatAlt + 32)],
       serit: [n(gir, kanatAlt + 10), n(sx1, kanatAlt - 10), n(sx1, sy), n(sx2, sy), n(sx2, kanatAlt - 10), n(cik, kanatAlt + 10)],
-      cikis: [n(cik, alt), n(W + 70, alt)],
+      cikis: [n(cik, kanatAlt + 32), n(W / 2 + 14, kanatAlt + 32), n(W / 2 + 14, yol.y - 8), n(-70, yol.y - 8)],
     }],
     kapilar: [n(W / 2 - 40, kanat), n(W / 2 + 40, kanat), n(kanat, ys + yanUz / 2), n(W - kanat, ys + yanUz / 2)],
     susler: [
@@ -329,13 +330,15 @@ function yay(k: number): HamPlan {
   // Meydan en az 80 geniş (üç taksi sığsın): şeride yakınsa dışa doğru genişler
   const sS = Math.min(ilk.x - 30, uclar[0]!.x + 45), sD = Math.max(son.x + 30, uclar[1]!.x - 45);
   const cmS = caddeMeydani(Math.max(10, Math.min(uclar[0]!.x - 45, sS - 80)), sS, yolUst - 56, yolUst);
+  const yatay = Math.min(ilk.y + 52, yolUst - 46);
   const cmD = caddeMeydani(sD, Math.min(W - 10, Math.max(uclar[1]!.x + 45, sD + 80)), yolUst - 56, yolUst);
   return {
     tip: "yay", W, H, yol, peronlar,
     binalar: [[...yayNoktalari(Rb, ba, bb), ...yayNoktalari(Rd, bb, ba)]],
     kaldirimlar: [[...yayNoktalari(Rd, ba, bb), ...yayNoktalari(R, bb, ba)]],
     avlular: [[...yayNoktalari(R, aci0 - 0.1, aci1 + 0.1), n(W - 6, yol.y - YOL_GEN / 2), n(6, yol.y - YOL_GEN / 2)]],
-    rotalar: [{ giris: [n(-70, alt), n(ilk.x, alt)], serit: [n(ilk.x, ilk.y + 40), ...serit, n(son.x, son.y + 40)], cikis: [n(son.x, alt), n(W + 70, alt)] }],
+    // Giriş ve çıkış gişesi ortada yan yana (yay içinden ortaya dönülür, yollar kesişmez)
+    rotalar: [{ giris: [n(-70, alt), n(cx - 14, alt), n(cx - 14, yatay), n(ilk.x, yatay)], serit: [n(ilk.x, ilk.y + 20), ...serit, n(son.x, son.y + 20)], cikis: [n(son.x, yatay), n(cx + 14, yatay), n(cx + 14, yol.y - 8), n(-70, yol.y - 8)] }],
     kapilar: [-0.3, 0, 0.3].map((d) => { const a = (aci0 + aci1) / 2 + d; return n(cx + Math.cos(a) * Rd, cy + Math.sin(a) * Rd); }),
     susler: [
       { tur: "havuz", x: cx, y: cy - rs * 0.35, r: 20 },
@@ -694,9 +697,9 @@ export function beklemeyeGidisYolu(plan: OtogarPlani, p: PeronYeri, yer: number)
     rota = { ...r, serit: r.serit.slice(0, bag.j + 1), cikis: [n(bag.x, Math.max(b.altY + 40, sj.y - 36)), ...park(bag.x)] };
   } else {
     // Yoldan dolaş: çıkıştan yola in, yoldan servis yoluna sap
-    const son = r.cikis[r.cikis.length - 2] ?? r.cikis[0]!;
-    const x = r.cikis[r.cikis.length - 1]!.x > plan.W / 2 ? b.sagX : b.solX;
-    rota = { ...r, cikis: [...r.cikis.slice(0, -1), n(x, son.y), ...park(x)] };
+    // Bekleme alanına hep sağ servis yolundan çıkılır (sağ servis yolu yukarı, sol aşağı akar)
+    const son = r.cikis[r.cikis.length - 2] ?? r.cikis[0]!, dogu = plan.yol.y + 8;
+    rota = { ...r, cikis: [...r.cikis.slice(0, -2), n(son.x, dogu), n(b.sagX, dogu), ...park(b.sagX)] };
   }
   return cikisYolu({ ...plan, rotalar: plan.rotalar.map((q, j) => (j === p.rota ? rota : q)) }, p);
 }
