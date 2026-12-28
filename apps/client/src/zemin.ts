@@ -20,6 +20,22 @@ export interface ZeminBilgisi {
   lambalar: PlanNokta[];
   /** Bayrak direkleri: bina önünde (meydan varsa meydanda) ve girişte. */
   bayraklar: (PlanNokta & { boy: number })[];
+  /** Yaya yollarının otobüs asfaltını kestiği parçalar: yaya geçidi (zebra) çizilir. */
+  gecitler: PlanNokta[][];
+}
+
+/** Yaya yolu genişliği. */
+export const YAYA_GEN = 8;
+
+/** Noktanın kırık çizgiye uzaklığı. */
+function cizgiyeUzaklik(q: PlanNokta, y: PlanNokta[]): number {
+  let en = Infinity;
+  for (let i = 1; i < y.length; i++) {
+    const a = y[i - 1]!, b = y[i]!, dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2));
+    en = Math.min(en, Math.hypot(a.x + dx * t - q.x, a.y + dy * t - q.y));
+  }
+  return en;
 }
 
 export const ASFALT_GEN = 26;
@@ -97,9 +113,11 @@ export function zeminBilgisi(plan: OtogarPlani): ZeminBilgisi {
   };
   const yolUst = plan.yol.y - plan.yol.genislik / 2;
   const onler = peronOnleri(plan);
-  const engel = (x: number, y: number) => {
+  const yayalar = plan.yayaYollari ?? [];
+  const engel0 = (x: number, y: number) => {
     const q = { x, y };
-    if (y > yolUst - 16 || y < parkY + 10) return true;
+    if (y > yolUst - 16 || y < parkY + 6 || x < 4 || x > plan.W - 4) return true;
+    for (const yy of yayalar) if (cizgiyeUzaklik(q, yy) < YAYA_GEN / 2 + 3) return true;
     for (const b of plan.binalar) if (icinde(q, b)) return true;
     for (const k of plan.kaldirimlar) if (icinde(q, k)) return true;
     for (const m of plan.meydanlar ?? []) if (icinde(q, m)) return true;
@@ -113,15 +131,17 @@ export function zeminBilgisi(plan: OtogarPlani): ZeminBilgisi {
     }
     for (const g of plan.giseler) if (Math.hypot(x - g.x, y - g.y) < 30) return true;
     for (const o of onler) if (icinde(q, o)) return true;
-    return !plan.avlular.some((a) => icinde(q, a));
+    return false;
   };
+  /** Bütün avlu çimen: nesnenin kendisi de (yarıçapı kadar) binaya, kaldırıma, yola taşmamalı. */
+  const engel = (x: number, y: number, r = 0) => engel0(x, y) || (r > 0 && (engel0(x + r, y) || engel0(x - r, y) || engel0(x, y + r) || engel0(x, y - r)));
   // Ağaçlar: çimenin üstünde, asfalttan ve her şeyden uzak, hafif kaydırılmış ızgarada
   const agaclar: ZeminBilgisi["agaclar"] = [];
   const A = 21;
   for (let y = A / 2; y < plan.H; y += A) for (let x = A / 2; x < plan.W; x += A) {
     const h = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453, f = h - Math.floor(h);
     const tx = x + (f - 0.5) * 8, ty = y + (((f * 7) % 1) - 0.5) * 8, rr = 6 + f * 3;
-    if (engel(tx, ty) || !asfaltaUzak(tx, ty, ASFALT_GEN / 2 + rr + 3)) continue;
+    if (engel(tx, ty, rr) || !asfaltaUzak(tx, ty, ASFALT_GEN / 2 + rr + 3)) continue;
     agaclar.push({ x: tx, y: ty, r: rr });
   }
   // Lambalar: ana şeridin dış kenarında her ~70 birimde bir (çimenin üstünde kalanlar)
@@ -133,21 +153,51 @@ export function zeminBilgisi(plan: OtogarPlani): ZeminBilgisi {
     if (top < 70) continue;
     for (const yan of [1, -1]) {
       const x = b.x - ((b.y - a.y) / d) * (ASFALT_GEN / 2 + 5) * yan, y = b.y + ((b.x - a.x) / d) * (ASFALT_GEN / 2 + 5) * yan;
-      if (!engel(x, y) && asfaltaUzak(x, y, ASFALT_GEN / 2 + 3)) { lambalar.push({ x, y }); top = 0; break; }
+      if (!engel(x, y, 2) && asfaltaUzak(x, y, ASFALT_GEN / 2 + 3)) { lambalar.push({ x, y }); top = 0; break; }
     }
+  }
+  // Yaya yollarında da her ~60 birimde bir lamba (yolun kenarında, çimende)
+  for (const yy of yayalar) {
+    let t = 30;
+    for (let i = 1; i < yy.length; i++) {
+      const a = yy[i - 1]!, b = yy[i]!, d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      for (; t < d; t += 60) {
+        const x = a.x + ((b.x - a.x) * t) / d - ((b.y - a.y) / d) * (YAYA_GEN / 2 + 3), y = a.y + ((b.y - a.y) * t) / d + ((b.x - a.x) / d) * (YAYA_GEN / 2 + 3);
+        const q = { x, y };
+        if (y < yolUst - 10 && asfaltaUzak(x, y, ASFALT_GEN / 2 + 3) && ![...plan.binalar, ...plan.kaldirimlar, ...onler].some((bb) => icinde(q, bb)) &&
+          !lambalar.some((l) => Math.hypot(l.x - x, l.y - y) < 25)) lambalar.push(q);
+      }
+      t -= d;
+    }
+  }
+  // Yaya geçitleri: yaya yolunun asfalt üstünde kalan parçaları
+  const gecitler: PlanNokta[][] = [];
+  for (const yy of yayalar) {
+    let parca: PlanNokta[] = [];
+    for (let i = 1; i < yy.length; i++) {
+      const a = yy[i - 1]!, b = yy[i]!, d = Math.hypot(b.x - a.x, b.y - a.y);
+      for (let t = 0; t <= d; t += 1) {
+        const q = { x: a.x + ((b.x - a.x) * t) / d, y: a.y + ((b.y - a.y) * t) / d };
+        if (!asfaltaUzak(q.x, q.y, ASFALT_GEN / 2)) parca.push(q);
+        else if (parca.length) { if (parca.length > 3) gecitler.push(parca); parca = []; }
+      }
+    }
+    if (parca.length > 3) gecitler.push(parca);
   }
   // Bayraklar: meydanın caddeye bakan kenarında üçlü (ortadaki yüksek), meydan yoksa binanın önünde; girişte bir tane
   const bayraklar: ZeminBilgisi["bayraklar"] = [];
   const m = plan.meydanlar?.[0];
   if (m) {
-    const xs = m.map((q) => q.x), ys = m.map((q) => q.y), ox = (Math.min(...xs) + Math.max(...xs)) / 2, uy = Math.max(...ys) - 9;
-    bayraklar.push({ x: ox - 18, y: uy, boy: 34 }, { x: ox, y: uy, boy: 42 }, { x: ox + 18, y: uy, boy: 34 });
+    // Eğri büyük meydanda (Konya) caddeye bakan kenarda; caddedeki küçük meydanda taksi durağından uzakta, bina tarafındaki kenarda
+    const xs = m.map((q) => q.x), ys = m.map((q) => q.y), ox = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const kucuk = m.length <= 6, uy = kucuk ? Math.min(...ys) + 5 : Math.max(...ys) - 9, b = kucuk ? 0.8 : 1;
+    bayraklar.push({ x: ox - 18 * b, y: uy, boy: 34 * b }, { x: ox, y: uy, boy: 42 * b }, { x: ox + 18 * b, y: uy, boy: 34 * b });
   } else {
     const t = plan.tabela;
     for (const d of [-16, 0, 16]) {
       for (let r = 20; r < 120; r += 6) {
         const x = t.x + d, y = t.y + r;
-        if (!engel(x, y) && asfaltaUzak(x, y, ASFALT_GEN / 2 + 3)) { bayraklar.push({ x, y, boy: d ? 32 : 40 }); break; }
+        if (!engel(x, y, 2) && asfaltaUzak(x, y, ASFALT_GEN / 2 + 3)) { bayraklar.push({ x, y, boy: d ? 32 : 40 }); break; }
       }
     }
   }
@@ -155,10 +205,10 @@ export function zeminBilgisi(plan: OtogarPlani): ZeminBilgisi {
   if (gr) {
     for (const d of [40, -40, 55, -55]) {
       const x = gr.x + d, y = gr.y - 14;
-      if (!engel(x, y) && asfaltaUzak(x, y, ASFALT_GEN / 2 + 3)) { bayraklar.push({ x, y, boy: 34 }); break; }
+      if (!engel(x, y, 2) && asfaltaUzak(x, y, ASFALT_GEN / 2 + 3)) { bayraklar.push({ x, y, boy: 34 }); break; }
     }
   }
-  const z = { asfalt, anaSerit, servis, agaclar, lambalar, bayraklar };
+  const z = { asfalt, anaSerit, servis, agaclar, lambalar, bayraklar, gecitler };
   onbellek.set(plan, z);
   return z;
 }
@@ -187,17 +237,34 @@ function cokgen(c: CanvasRenderingContext2D, p: PlanNokta[]) { c.beginPath(); p.
 
 /** Avlu zemini: çimen, bordürlü asfalt yollar, meydan, taksi yolu, şerit çizgileri (plan koordinatlarında). */
 export function zeminCiz(c: CanvasRenderingContext2D, plan: OtogarPlani): void {
+  // Avlu cadde kenarında biter: otobüs yollarının cadde üstündeki kısmı çizilmez (caddede bordür, ok kalmasın; 3D doku da burada biter)
+  c.save();
+  c.beginPath(); c.rect(-400, -400, plan.W + 800, plan.yol.y - plan.yol.genislik / 2 + 400); c.clip();
+  zeminIc(c, plan);
+  c.restore();
+}
+
+function zeminIc(c: CanvasRenderingContext2D, plan: OtogarPlani): void {
   const z = zeminBilgisi(plan);
   // Çimen (procedural: ince açık-koyu benekler)
+  // Avlunun bütünü (bina, kaldırım ve asfalt dışında kalan her yer) çimen: boş beton arsa kalmaz
   c.save();
-  for (const a of plan.avlular) { cokgen(c, a); c.fillStyle = "#5f7347"; c.fill(); }
-  c.beginPath(); for (const a of plan.avlular) a.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.clip();
+  const yolUst0 = plan.yol.y - plan.yol.genislik / 2;
+  c.fillStyle = "#5f7347"; c.fillRect(0, 0, plan.W, yolUst0);
+  c.beginPath(); c.rect(0, 0, plan.W, yolUst0); c.clip();
   for (let i = 0; i < 900; i++) {
     const h = Math.sin(i * 91.7) * 43758.5453, f = h - Math.floor(h), g = (f * 131) % 1;
     c.fillStyle = i % 2 ? "rgba(255,255,255,.05)" : "rgba(0,0,0,.07)";
     c.beginPath(); c.arc(f * plan.W, g * plan.H, 3 + ((f * 17) % 1) * 7, 0, Math.PI * 2); c.fill();
   }
   c.restore();
+  // Yaya yolları (taş döşeme, kenarı bordürlü): asfaltın altında kalır, kesiştiği yerde yaya geçidi çizilir
+  for (const yy of plan.yayaYollari ?? []) {
+    c.lineJoin = "round"; c.lineCap = "round";
+    c.beginPath(); yy.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y)));
+    c.strokeStyle = "#a8a29e"; c.lineWidth = YAYA_GEN + 2; c.stroke();
+    c.strokeStyle = "#d9d3c4"; c.lineWidth = YAYA_GEN; c.stroke();
+  }
   // Bordür ve asfalt: otobüs yollarının birleşimi
   let yp = yolOnbellek.get(plan);
   if (!yp) { yp = yolYolu(z.asfalt); yolOnbellek.set(plan, yp); }
@@ -222,9 +289,15 @@ export function zeminCiz(c: CanvasRenderingContext2D, plan: OtogarPlani): void {
   for (const t of plan.taksiYollari ?? []) { cokgen(c, t); c.strokeStyle = "#b8b4a8"; c.lineWidth = 3; c.stroke(); }
   for (const t of plan.taksiYollari ?? []) { cokgen(c, t); c.fillStyle = "#3f4249"; c.fill(); }
   for (const t of plan.taksiYollari ?? []) {
-    // İki yönlü: ortada sarı kesik çizgi
     const xs = t.map((q) => q.x), ys = t.map((q) => q.y);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    if (y1 >= yolUst0 - 1 && x1 - x0 > 2.2 * (y1 - y0)) {
+      // Caddedeki taksi cebi: iç kenarda sarı bekleme çizgisi, cadde tarafında kesik kenar çizgisi
+      c.strokeStyle = "rgba(250,204,21,.8)"; c.lineWidth = 0.8; c.beginPath(); c.moveTo(x0 + 3, y0 + 2); c.lineTo(x1 - 3, y0 + 2); c.stroke();
+      c.strokeStyle = "rgba(241,245,249,.7)"; c.lineWidth = 0.8; c.setLineDash([4, 3]); c.beginPath(); c.moveTo(x0, y1 - 0.8); c.lineTo(x1, y1 - 0.8); c.stroke(); c.setLineDash([]);
+      continue;
+    }
+    // İki yönlü: ortada sarı kesik çizgi
     c.strokeStyle = "rgba(250,204,21,.75)"; c.lineWidth = 0.8; c.setLineDash([5, 4]); c.beginPath();
     if (x1 - x0 > y1 - y0) { c.moveTo(x0 + 4, (y0 + y1) / 2); c.lineTo(x1 - 4, (y0 + y1) / 2); } else { c.moveTo((x0 + x1) / 2, y0 + 4); c.lineTo((x0 + x1) / 2, y1 - 4); }
     c.stroke(); c.setLineDash([]);
@@ -244,6 +317,10 @@ export function zeminCiz(c: CanvasRenderingContext2D, plan: OtogarPlani): void {
     c.stroke();
   }
   c.setLineDash([]);
+  // Yaya geçitleri (zebra): yaya yolu boyunca kesik kalın beyaz çizgi = yola paralel şeritler
+  c.strokeStyle = "rgba(248,250,252,.9)"; c.lineWidth = YAYA_GEN; c.setLineDash([1.6, 1.6]);
+  for (const g of z.gecitler) { c.beginPath(); g.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.stroke(); }
+  c.setLineDash([]);
   c.fillStyle = "rgba(248,250,252,.85)";
   oklar(c, y, 80);
   c.fillStyle = "rgba(248,250,252,.55)";
@@ -254,7 +331,14 @@ export function zeminCiz(c: CanvasRenderingContext2D, plan: OtogarPlani): void {
 export function kaldirimAcikliklari(plan: OtogarPlani): number[] {
   const yolUst = plan.yol.y - plan.yol.genislik / 2;
   const xs = plan.giseler.map((g) => g.x);
-  for (const t of plan.taksiYollari ?? []) if (Math.max(...t.map((q) => q.y)) >= yolUst - 1) xs.push(t.reduce((s, q) => s + q.x, 0) / t.length);
+  for (const t of plan.taksiYollari ?? []) {
+    if (Math.max(...t.map((q) => q.y)) < yolUst - 1) continue;
+    // Her açıklık ±22 genişliğinde: geniş taksi cebini örtecek kadar açıklık noktası
+    const x0 = Math.min(...t.map((q) => q.x)), x1 = Math.max(...t.map((q) => q.x));
+    if (x1 - x0 <= 44) { xs.push((x0 + x1) / 2); continue; }
+    for (let x = x0 + 22; x < x1 - 22; x += 40) xs.push(x);
+    xs.push(x1 - 22);
+  }
   return xs.sort((a, b) => a - b);
 }
 

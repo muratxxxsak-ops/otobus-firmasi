@@ -5,7 +5,7 @@
     panoDurumu, parkYeri, peronSayisi, yolNoktasi, type OtogarPlani, type PlanNokta, type PerondakiOtobus, type PeronYeri, type World, type Yol,
   } from "@otobus/sim-core";
   import Logo from "./Logo.svelte";
-  import { cayciNoktasi, esnafYerleri } from "./esnaf";
+  import { cayciNoktasi, esnafYerleri, temizlikciNoktasi } from "./esnaf";
   import { bayrakCiz, kaldirimAcikliklari, zeminBilgisi, zeminCiz } from "./zemin";
   import { anons, anonsSuruyor, ayarOku, ortamSesi, saatMetni, ses } from "./ses";
   import { ANONS, type Parca } from "./anonsParca";
@@ -474,10 +474,62 @@
       const ara = { x: (kapi.x + dis.x) / 2 + (rnd() - 0.5) * 30, y: (kapi.y + dis.y) / 2 };
       meydandakiler.push(rnd() < 0.5 ? kisiYap(dis, [ara, kapi], "sil") : kisiYap(kapi, [ara, dis], "sil"));
     }
+    // Caddeden (taksiden) yaya yolundan binaya yürüyenler ve binadan taksiye gidenler
+    const yy = plan.yayaYollari;
+    if (yy?.length && meydandakiler.length < 4 + yy.length * 3 && rnd() < 0.03) {
+      const y = sec(yy).map((q) => ({ x: q.x + (rnd() - 0.5) * 3, y: q.y + (rnd() - 0.5) * 3 }));
+      if (rnd() < 0.5) y.reverse();
+      meydandakiler.push(kisiYap(y[0]!, y.slice(1), "sil"));
+    }
     meydandakiler = meydandakiler.filter((k) => kisiAdimi(k, dt));
+    kuslarAdimi(dt, simdi);
     yayalar = yayalar.filter((k) => kisiAdimi(k, dt));
   }
   let meydandakiler: Kisi[] = [];
+
+  // Meydanın üstünde küçük güvercin sürüsü (boids: ayrılma, hizalanma, toplanma + gezinen hedef); yalnız 2D, ucuz
+  interface Kus { x: number; y: number; vx: number; vy: number }
+  const meydanOrta = $derived.by(() => {
+    const m = plan.meydanlar?.[0];
+    if (!m) return null;
+    const xs = m.map((q) => q.x), ys = m.map((q) => q.y);
+    return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2, r: Math.max(20, (Math.max(...xs) - Math.min(...xs)) / 2), h: Math.max(10, (Math.max(...ys) - Math.min(...ys)) / 2) };
+  });
+  let kuslar: Kus[] = [];
+  function kuslarAdimi(dt: number, simdi: number) {
+    const mo = meydanOrta;
+    if (!mo || dt <= 0) return;
+    if (!kuslar.length) kuslar = Array.from({ length: 11 }, (_, i) => ({ x: mo.x + Math.cos(i) * 20, y: mo.y + Math.sin(i * 1.7) * 12, vx: Math.cos(i * 2.3) * 20, vy: Math.sin(i * 2.3) * 20 }));
+    const t = simdi / 1000;
+    const hx = mo.x + Math.cos(t * 0.23) * mo.r * 0.6, hy = mo.y + Math.sin(t * 0.31) * mo.h * 0.5;
+    let cx = 0, cy = 0, vx = 0, vy = 0;
+    for (const k of kuslar) { cx += k.x; cy += k.y; vx += k.vx; vy += k.vy; }
+    const N = kuslar.length; cx /= N; cy /= N; vx /= N; vy /= N;
+    for (const k of kuslar) {
+      let ax = (cx - k.x) * 0.6 + (vx - k.vx) * 0.8 + (hx - k.x) * 1.4, ay = (cy - k.y) * 0.6 + (vy - k.vy) * 0.8 + (hy - k.y) * 1.4;
+      for (const o of kuslar) {
+        if (o === k) continue;
+        const dx = k.x - o.x, dy = k.y - o.y, d2 = dx * dx + dy * dy;
+        if (d2 < 25 && d2 > 0.01) { ax += (dx / d2) * 60; ay += (dy / d2) * 60; }
+      }
+      k.vx += ax * dt; k.vy += ay * dt;
+      const v = Math.hypot(k.vx, k.vy) || 1, vv = Math.max(14, Math.min(26, v));
+      k.vx = (k.vx / v) * vv; k.vy = (k.vy / v) * vv;
+      k.x += k.vx * dt; k.y += k.vy * dt;
+    }
+  }
+  function kuslarCiz(c: CanvasRenderingContext2D, zaman: number) {
+    c.lineWidth = 0.7; c.lineCap = "round";
+    kuslar.forEach((k, i) => {
+      const a = Math.atan2(k.vy, k.vx), kanat = 1.6 + Math.sin(zaman / 70 + i * 1.9) * 0.9;
+      c.save(); c.translate(k.x, k.y); c.rotate(a);
+      // Gölge yerde, kuş biraz yukarıda
+      c.fillStyle = "rgba(0,0,0,.18)"; c.beginPath(); c.ellipse(3, 4, 1.2, 0.6, 0, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = "#64748b"; c.beginPath(); c.moveTo(-0.6, -kanat); c.lineTo(0.4, 0); c.lineTo(-0.6, kanat); c.stroke();
+      c.fillStyle = "#94a3b8"; c.beginPath(); c.ellipse(0, 0, 1.2, 0.55, 0, 0, Math.PI * 2); c.fill();
+      c.restore();
+    });
+  }
 
   // ------------------------------------------------------------ görünüm: sığdır + parmakla yakınlaştır/kaydır
   let zum = 1, kx = 0, ky = 0;
@@ -642,6 +694,18 @@
       c.fillStyle = "#1e3a8a"; c.fillRect(-2, -1.1, 2.1, 2.2); c.fillStyle = "#7c2d12"; c.fillRect(0.3, -1, 1.7, 2);
       c.restore();
     }
+    // Temizlik görevlisi: turuncu yelek, süpürge; süpürürken süpürge iki yana sallanır
+    for (const tm of esnaf.temizlik) {
+      const q = temizlikciNoktasi(tm, zaman);
+      const sal = q.supuruyor ? Math.sin(zaman / 180) * 0.6 : 0.15;
+      c.save(); c.translate(q.x, q.y); c.rotate(q.aci); c.scale(1.5, 1.5);
+      c.strokeStyle = "#a16207"; c.lineWidth = 0.45; c.beginPath(); c.moveTo(0.4, 1); c.lineTo(0.4 + Math.cos(sal) * 3.6, 1 + Math.sin(sal) * 3.6); c.stroke();
+      c.fillStyle = "#57534e"; c.save(); c.translate(0.4 + Math.cos(sal) * 3.8, 1 + Math.sin(sal) * 3.8); c.rotate(sal); c.fillRect(-0.4, -1.1, 0.8, 2.2); c.restore();
+      c.restore();
+      kisiCiz(c, { x: q.x, y: q.y, yol: [], hiz: 0, renk: "#f97316", bagaj: false, sonra: "bekle", aci: q.aci, adim: q.adim }, !q.supuruyor, 1.5);
+      // Yelekteki gümüş şerit
+      c.save(); c.translate(q.x, q.y); c.rotate(q.aci); c.scale(1.5, 1.5); c.fillStyle = "rgba(226,232,240,.85)"; c.fillRect(-0.25, -2.1, 0.5, 4.2); c.restore();
+    }
     for (const tk of esnaf.taksi) {
       for (const a of tk.arabalar) arabaCiz(c, a.x, a.y, a.aci, "#facc15", true);
       for (const sr of tk.surucu) kisiCiz(c, { x: sr.x, y: sr.y, yol: [], hiz: 0, renk: "#1f2937", bagaj: false, sonra: "bekle", aci: 0, adim: 0 }, false, 1.4);
@@ -750,6 +814,7 @@
     for (const sm of esnaf.simit) kisiler.push({ x: sm.satici.x, y: sm.satici.y, aci: sm.aci, renk: "#f8fafc", yuruyor: false, adim: 0 });
     for (const cy of esnaf.cayci) { const q = cayciNoktasi(cy, performance.now()); kisiler.push({ x: q.x, y: q.y, aci: q.aci, renk: "#e5e7eb", yuruyor: true, adim: performance.now() / 160 }); }
     for (const tk of esnaf.taksi) for (const sr of tk.surucu) kisiler.push({ x: sr.x, y: sr.y, aci: 0, renk: "#1f2937", yuruyor: false, adim: 0 });
+    for (const tm of esnaf.temizlik) { const q = temizlikciNoktasi(tm, performance.now()); kisiler.push({ x: q.x, y: q.y, aci: q.aci, renk: "#f97316", yuruyor: !q.supuruyor, adim: q.adim }); }
     const arabalar = arabalar_.map((a) => ({ x: a.x, y: plan.yol.y + (a.yon === 1 ? 8 : -8), aci: a.yon === 1 ? 0 : Math.PI, renk: a.taksi ? "#facc15" : a.renk }));
     const tabelalar: import("./otogar3d").Tabela3D[] = [];
     for (const g of gorseller.values()) {
@@ -852,7 +917,18 @@
       if (su.tur === "havuz") {
         c.fillStyle = "#b7c4a6"; c.beginPath(); c.arc(su.x, su.y, su.r + 8, 0, Math.PI * 2); c.fill();
         c.fillStyle = "#7dd3fc"; c.beginPath(); c.arc(su.x, su.y, su.r, 0, Math.PI * 2); c.fill();
-        c.strokeStyle = "rgba(255,255,255,.6)"; c.lineWidth = 1; c.beginPath(); c.arc(su.x, su.y, su.r * (0.4 + 0.3 * ((zaman / 1500) % 1)), 0, Math.PI * 2); c.stroke();
+        // Su akışı: ortadaki fıskiyeden dışa yayılan halkalar ve havuzda yavaşça dönen parıltılar
+        c.lineWidth = 0.8;
+        for (let i = 0; i < 2; i++) {
+          const f = ((zaman / 1800 + i / 2) % 1);
+          c.strokeStyle = `rgba(255,255,255,${0.55 * (1 - f)})`; c.beginPath(); c.arc(su.x, su.y, su.r * (0.15 + 0.8 * f), 0, Math.PI * 2); c.stroke();
+        }
+        c.strokeStyle = "rgba(240,249,255,.5)"; c.lineWidth = 0.6;
+        for (let i = 0; i < 4; i++) {
+          const a = zaman / 4000 + i * 1.57, rr = su.r * (0.45 + 0.12 * (i % 3));
+          c.beginPath(); c.arc(su.x, su.y, rr, a, a + 0.5); c.stroke();
+        }
+        c.fillStyle = "rgba(255,255,255,.8)"; c.beginPath(); c.arc(su.x, su.y, 1.2, 0, Math.PI * 2); c.fill();
       } else if (su.tur === "cami") {
         const r = su.r;
         c.fillStyle = "#6b7a55"; c.fillRect(su.x - r * 1.6, su.y - r * 1.6, r * 3.2, r * 3.2);
@@ -966,6 +1042,8 @@
     for (const l of zemin.lambalar) { c.fillStyle = "rgba(0,0,0,.3)"; c.beginPath(); c.arc(l.x + 1, l.y + 1, 1.6, 0, Math.PI * 2); c.fill(); c.fillStyle = "#94a3b8"; c.beginPath(); c.arc(l.x, l.y, 1.5, 0, Math.PI * 2); c.fill(); }
     // Esnaf ve taksi durağı çatının ve saçağın üstünde: yoksa görünmüyorlardı
     esnafCiz(c, zaman);
+    const saatK = ((saat2dZorla ?? world.dakika % 1440) / 60) % 24;
+    if (saatK > 6.5 && saatK < 19.5) kuslarCiz(c, zaman);
     // Gece: sahne kararır, peron ve kaldırım lambaları yanar, otobüs farları yanar (3D'deki gün eğrisiyle aynı)
     const saat = ((saat2dZorla ?? world.dakika % 1440) / 60) % 24;
     const gun = Math.max(0, Math.min(1, (Math.sin(((saat - 6) / 12) * Math.PI) + 0.25) / 0.6));
@@ -980,10 +1058,18 @@
       };
       for (const p of plan.peronlar) lamba(p.c.x + p.n.x * 6, p.c.y + p.n.y * 6, 26, 0.32);
       for (const gs of plan.giseler) lamba(gs.x, gs.y, 30, 0.35);
+      // Bekleme alanının ortasında direk lambaları
+      { const al = plan.bekleme.alan, yy = (al[0]!.y + al[2]!.y) / 2; for (let x = 60; x < plan.W - 30; x += 110) lamba(x, yy, 40, 0.3); }
       for (const l of zemin.lambalar) lamba(l.x, l.y, 30, 0.42);
       // Cadde lambaları ve meydan
-      for (let x = 33; x < plan.W; x += 92) lamba(x, plan.yol.y - plan.yol.genislik / 2 - 3, 34, 0.4);
-      for (const m of plan.meydanlar ?? []) for (const q of m.filter((_, i) => i % 6 === 0)) lamba(q.x, q.y, 24, 0.3);
+      // (gişe ağzında ve taksi cebinde direk olmaz)
+      const acik = kaldirimAcikliklari(plan);
+      for (let x = 33; x < plan.W; x += 92) if (!acik.some((a) => Math.abs(a - x) < 24)) lamba(x, plan.yol.y - plan.yol.genislik / 2 - 3, 34, 0.4);
+      for (const m of plan.meydanlar ?? []) {
+        // Dikdörtgen meydanda köşelerden içeride, eğri meydanda kenar boyunca
+        if (m.length <= 6) { const xs = m.map((q) => q.x), ys = m.map((q) => q.y), x0 = Math.min(...xs) + 8, x1 = Math.max(...xs) - 8, y0 = Math.min(...ys) + 6, y1 = Math.max(...ys) - 6; for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) lamba(x!, y!, 20, 0.3); }
+        else for (const q of m.filter((_, i) => i % 6 === 0)) lamba(q.x, q.y, 24, 0.3);
+      }
       for (const g of gorseller.values()) {
         if (g.faz === "park" || !g.yol) continue;
         const { x, y, aci } = yolNoktasi(g.yol, g.m);
