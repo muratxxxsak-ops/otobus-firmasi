@@ -752,9 +752,9 @@ test("otomatik İK: alınan otobüslere şoför ve hostes kendiliğinden alını
   await page.getByRole("button", { name: "4x" }).click();
   // Haber bandı kayarken metin ekrandan çıkabilir: içeriğine bakılır. İlanda o an uygun
   // hostes olmayabilir (ilan rastgele), bu yüzden en az şoförlerin alınıp yerleştiği beklenir.
-  await expect.poll(() => page.locator(".bant").textContent(), { timeout: 60_000 }).toMatch(/Robot Turizm İK: .*işe alındı/);
+  // Haber bandında son 6 haber durur; başka haberler İK haberini itebilir, o yüzden sonuca (otobüsteki çalışan) bakılır
   await page.getByRole("tab", { name: /Çalışanlar/ }).click();
-  await expect(page.getByRole("button", { name: /Otobüste [3-6]/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Otobüste [3-6]/ })).toBeVisible({ timeout: 60_000 });
   await page.getByRole("tab", { name: /Otomatik İK/ }).click();
   await page.getByLabel("Otomatik İK").uncheck();
   await expect(page.getByRole("tab", { name: /Otomatik İK kapalı/ })).toBeVisible();
