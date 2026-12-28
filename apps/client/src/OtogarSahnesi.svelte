@@ -25,7 +25,6 @@
     hepsi.sort((a, b) => Number(b.firmaId === firmaId) - Number(a.firmaId === firmaId) || (a.id < b.id ? -1 : 1));
     return hepsi;
   });
-  const benimBekleyen = $derived(bekleyenler.filter((b) => b.firmaId === firmaId).length);
   const firma = (id: string) => world.firmalar.find((f) => f.id === id);
 
   let kap: HTMLDivElement;
@@ -193,6 +192,7 @@
       if (g.faz === "park") cikisBaslat(g);
     }
     yerleriGuncelle();
+    lotSayiGuncelle();
     if (anonsKuyrugu.length && Date.now() - sonAnons > 14000 && !anonsSuruyor()) {
       sonAnons = Date.now();
       anons(anonsKuyrugu.shift()!);
@@ -203,7 +203,8 @@
   function yerleriGuncelle() {
     const B = new Set(bekleyenler.map((b) => b.id));
     const yolda = new Set<string>();
-    for (const g of gorseller.values()) if (g.hedefYer !== undefined) yolda.add(g.o.otobusId);
+    // Sahnede görünen (perondaki, yoldaki) otobüs bekleme alanında ikinci kez çizilmez
+    for (const g of gorseller.values()) yolda.add(g.o.otobusId);
     for (const id of [...yerler.keys()]) if (!B.has(id) && !yolda.has(id)) yerler.delete(id);
     const dolu = new Set(yerler.values()), adet = plan.bekleme.yerler.length;
     let i = 0;
@@ -217,10 +218,19 @@
   /** Bekleme alanında şu an duran otobüsler (oraya yolda olanlar hariç). */
   function lottakiler(): { b: (typeof bekleyenler)[number]; i: number }[] {
     const yolda = new Set<string>();
-    for (const g of gorseller.values()) if (g.hedefYer !== undefined) yolda.add(g.o.otobusId);
+    // Sahnede görünen (perondaki, yoldaki) otobüs bekleme alanında ikinci kez çizilmez
+    for (const g of gorseller.values()) yolda.add(g.o.otobusId);
     const out: { b: (typeof bekleyenler)[number]; i: number }[] = [];
     for (const b of bekleyenler) { const i = yerler.get(b.id); if (i !== undefined && !yolda.has(b.id)) out.push({ b, i }); }
     return out;
+  }
+  /** Bekleme alanı yazısı: yalnız orada duranlar sayılır, yoldakiler ayrıca yazılır. */
+  let lotSayi = $state({ ben: 0, rakip: 0, geliyor: 0 });
+  function lotSayiGuncelle() {
+    const l = lottakiler();
+    const ben = l.filter((x) => x.b.firmaId === firmaId).length;
+    const geliyor = [...gorseller.values()].filter((g) => g.hedefYer !== undefined && g.o.firmaId === firmaId).length;
+    if (ben !== lotSayi.ben || l.length - ben !== lotSayi.rakip || geliyor !== lotSayi.geliyor) lotSayi = { ben, rakip: l.length - ben, geliyor };
   }
   /** Seferi biten otobüs burada boş kalacaksa bekleme alanında bir yer ayırır. */
   function beklemeYeriAyir(otobusId: string): number | undefined {
@@ -847,7 +857,12 @@
     c.save(); c.translate(plan.tabela.x, plan.tabela.y); c.rotate(plan.tabela.aci);
     c.font = `900 ${plan.tabela.boy}px system-ui`; c.textAlign = "center"; c.textBaseline = "middle";
     const ad = sehir.ad.toLocaleUpperCase("tr") + " OTOGARI";
-    c.fillStyle = "rgba(0,0,0,.25)"; c.fillText(ad, 1, 1.5);
+    if (plan.catiRenk) {
+      // Renkli çatıda yazı okunsun: 3D'deki gibi açık renkli tabela levhası
+      const gen = c.measureText(ad).width + plan.tabela.boy * 1.2, yuk = plan.tabela.boy * 1.5;
+      c.fillStyle = "rgba(0,0,0,.3)"; c.beginPath(); c.roundRect(-gen / 2 + 1.5, -yuk / 2 + 2, gen, yuk, 3); c.fill();
+      c.fillStyle = "#f8fafc"; c.beginPath(); c.roundRect(-gen / 2, -yuk / 2, gen, yuk, 3); c.fill();
+    } else { c.fillStyle = "rgba(0,0,0,.25)"; c.fillText(ad, 1, 1.5); }
     c.fillStyle = "#b91c1c"; c.fillText(ad, 0, 0);
     c.restore();
     // Saçak: kaldırımın üstünde yarı saydam (altındaki yolcular görünür)
@@ -883,7 +898,7 @@
     <canvas bind:this={tuval} class:gizli={mod3d && !!r3d} aria-label="Otogar peronları" onpointerdown={pDown} onpointermove={pMove} onpointerup={pUp} onpointercancel={pUp} onwheel={teker}></canvas>
     <canvas bind:this={tuval3d} class:gizli={!mod3d} aria-label="Otogar 3D" onpointerdown={pDown} onpointermove={pMove} onpointerup={pUp} onpointercancel={pUp} onwheel={teker}></canvas>
     <button class="mod" aria-label={mod3d ? "2D görünüme geç" : "3D görünüme geç"} onclick={modDegis}>{mod3d ? "2D" : "3D"}{yukleniyor3d ? "…" : ""}</button>
-    <div class="bekleme" aria-label="Bekleme alanı">🅿️ Bekleme alanı: {benimBekleyen} otobüsün{bekleyenler.length > benimBekleyen ? ` · ${bekleyenler.length - benimBekleyen} rakip` : ""}</div>
+    <div class="bekleme" aria-label="Bekleme alanı">🅿️ Bekleme alanı: {lotSayi.ben} otobüsün{lotSayi.geliyor ? ` · ${lotSayi.geliyor} geliyor` : ""}{lotSayi.rakip ? ` · ${lotSayi.rakip} rakip` : ""}</div>
     <div class="ipucu">{mod3d ? "Kaydır · iki parmakla yakınlaştır, çevir, eğ · çift dokun" : "İki parmakla yakınlaştır · çift dokun"}</div>
   </div>
   <div class="tablo" aria-label="Kalkış tablosu">

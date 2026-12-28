@@ -91,6 +91,18 @@ describe("otogar planı", () => {
             const q = yolNoktasi(yol, m);
             expect(p.binalar.some((b) => icinde(q, b)), `${ad}: bekleme yolu binadan geçiyor (${q.x.toFixed(0)},${q.y.toFixed(0)})`).toBe(false);
           }
+          // Otobüs hep asfalttan gider: avlu, bekleme alanı, servis yolu ya da şehir yolu (çimenden, kaldırımdan değil)
+          const asfalt = (q: PlanNokta) => q.x < 0 || q.x > p.W || p.avlular.some((a) => icinde(q, a)) || icinde(q, p.bekleme.alan) ||
+            Math.abs(q.y - p.yol.y) <= p.yol.genislik / 2 + 16;
+          for (const yol of [g, gm, cy, bg, bc]) for (let m = 0; m < yol.boy; m += 6) {
+            const q = yolNoktasi(yol, m);
+            expect(asfalt(q), `${ad}: otobüs asfalt dışından geçiyor (${q.x.toFixed(0)},${q.y.toFixed(0)})`).toBe(true);
+          }
+          for (const q of [yolNoktasi(bg, 0), yolNoktasi(bc, bc.boy)]) expect(q.x > 0 && q.x < p.W && q.y > 0, `${ad}: bekleme yolu ekran dışına taşıyor`).toBe(true);
+          for (const yol of [bg, bc]) for (let m = 0; m < yol.boy; m += 6) {
+            const q = yolNoktasi(yol, m);
+            if (q.y < p.yol.y - p.yol.genislik) expect(q.x > 0 && q.x < p.W && q.y > 0, `${ad}: bekleme yolu ekran dışından geçiyor`).toBe(true);
+          }
           const { kapi } = kapiNoktalari(pr);
           expect(Number.isFinite(kapi.x + kapi.y)).toBe(true);
         }
